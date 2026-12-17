@@ -1,0 +1,68 @@
+"""Environment-backed application settings without a settings dependency."""
+
+from dataclasses import dataclass
+import os
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, str(default)))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be greater than zero")
+    return value
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be greater than zero")
+    return value
+
+
+def _env_host() -> str:
+    value = os.getenv("MOSHI_HOST", "127.0.0.1")
+    if value != "127.0.0.1":
+        raise ValueError("MOSHI_HOST must be 127.0.0.1 to keep the backend loopback-only")
+    return value
+
+
+def _env_temperature() -> float:
+    try:
+        value = float(os.getenv("MOSHI_TEMPERATURE", "0"))
+    except ValueError as exc:
+        raise ValueError("MOSHI_TEMPERATURE must be a number") from exc
+    if value < 0:
+        raise ValueError("MOSHI_TEMPERATURE must be zero or greater")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    host: str = "127.0.0.1"
+    port: int = 8000
+    ollama_url: str = "http://127.0.0.1:11434"
+    model: str = "qwen3:4b"
+    num_ctx: int = 4096
+    num_predict: int = 600
+    temperature: float = 0.0
+    connect_timeout: float = 3.0
+    read_timeout: float = 120.0
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        return cls(
+            host=_env_host(),
+            port=_env_int("MOSHI_PORT", 8000),
+            ollama_url=os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+            model=os.getenv("MOSHI_MODEL", "qwen3:4b"),
+            num_ctx=_env_int("MOSHI_NUM_CTX", 4096),
+            num_predict=_env_int("MOSHI_NUM_PREDICT", 600),
+            temperature=_env_temperature(),
+            connect_timeout=_env_float("MOSHI_OLLAMA_CONNECT_TIMEOUT", 3.0),
+            read_timeout=_env_float("MOSHI_OLLAMA_READ_TIMEOUT", 120.0),
+        )

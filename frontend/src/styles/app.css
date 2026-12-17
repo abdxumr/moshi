@@ -1,0 +1,17 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #17212b;
+  background: #f3f6f8;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body { margin: 0; min-width: 320px; }
+main { max-width: 720px; margin: 8vh auto; padding: 0 24px; }
+.status-panel { padding: 24px; border: 1px solid #c8d1da; border-left: 6px solid #6b7785; border-radius: 8px; background: white; }
+.status-panel h2 { margin-top: 0; }
+.status-ready { border-left-color: #21864b; }
+.status-ollama-unreachable, .status-no-model, .status-default-missing { border-left-color: #c47a00; }
+.status-backend-unreachable { border-left-color: #c33b34; }
+.status-panel label { display: block; margin: 20px 0 6px; font-weight: 600; }
+.status-panel select { min-width: 240px; padding: 8px; }

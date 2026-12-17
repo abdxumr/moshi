@@ -1,0 +1,44 @@
+# Moshi
+
+Moshi is a local-first assistant for reviewing SRS, PRD, and Vision documents. It is advisory: a person reviews and approves every proposed change.
+
+## Windows setup
+
+Install Node.js 20 or newer and Python 3.12 or 3.13. Python 3.15 is not the supported backend setup interpreter yet because availability of compatible wheels across the dependency tree can vary. The setup script prefers Python 3.13, then 3.12, through the Windows `py` launcher.
+
+Install Ollama from [ollama.com](https://ollama.com/download), start it, then install the default model:
+
+```powershell
+ollama pull qwen3:4b
+```
+
+From the repository root, run:
+
+```powershell
+npm.cmd run setup
+npm.cmd run dev
+```
+
+PowerShell may block the `npm.ps1` shim; use `npm.cmd` for npm commands. The setup creates `backend\.venv` with Python 3.13 or 3.12, installs backend development dependencies, and installs root and frontend npm dependencies. The backend binds only to `127.0.0.1:8000`; Vite binds to `127.0.0.1:5173` and proxies `/api` requests.
+
+The status panel reports backend, Ollama, and model availability. It lists installed models in a dropdown. Configuration can be set with `OLLAMA_URL`, `MOSHI_MODEL`, `MOSHI_HOST` (must remain `127.0.0.1`), `MOSHI_PORT`, `MOSHI_NUM_CTX`, `MOSHI_NUM_PREDICT`, `MOSHI_TEMPERATURE`, `MOSHI_OLLAMA_CONNECT_TIMEOUT`, and `MOSHI_OLLAMA_READ_TIMEOUT`.
+
+## 8 GB RAM guidance
+
+- Use CPU-only inference expectations; integrated graphics are not required.
+- Keep context at 4096 tokens and generated output at 600 tokens or fewer.
+- Set Ollama to one parallel request and one loaded model: `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_MAX_LOADED_MODELS=1`.
+- The 4B model uses roughly 2.6 GB for weights plus cache. Close other memory-heavy applications before long model work.
+
+## Current scope
+
+Implemented in this phase: app scaffold, local health/model status, Ollama provider interface and transport, and frontend system status panel. Uploads, document parsing, analysis, jobs, review/approval, and exports are not implemented yet.
+
+## Development checks
+
+```powershell
+backend\.venv\Scripts\python -m pytest backend -q
+backend\.venv\Scripts\python -m ruff check backend
+npm.cmd --prefix frontend run test -- --run
+npm.cmd --prefix frontend run build
+```

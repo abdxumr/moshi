@@ -13,4 +13,5 @@ __pycache__/
 .pytest_tmp/
 backend/.pytest_cache/
 backend/.pytest_tmp/
+backend/.pytest_tmp-run-*/
 .ruff_cache/

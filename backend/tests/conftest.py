@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -9,7 +11,8 @@ from app.main import create_app
 
 
 def pytest_configure(config):
-    config.option.basetemp = str(Path(__file__).resolve().parents[1] / ".pytest_tmp")
+    backend_dir = Path(__file__).resolve().parents[1]
+    config.option.basetemp = str(backend_dir / f".pytest_tmp-run-{os.getpid()}-{uuid4().hex}")
 
 
 @pytest.fixture

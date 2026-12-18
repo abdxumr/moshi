@@ -50,6 +50,9 @@ class Settings:
     num_ctx: int = 4096
     num_predict: int = 600
     temperature: float = 0.0
+    max_upload_bytes: int = 2 * 1024 * 1024
+    max_pdf_pages: int = 30
+    max_text_chars: int = 150_000
     connect_timeout: float = 3.0
     read_timeout: float = 120.0
 
@@ -63,6 +66,9 @@ class Settings:
             num_ctx=_env_int("MOSHI_NUM_CTX", 4096),
             num_predict=_env_int("MOSHI_NUM_PREDICT", 600),
             temperature=_env_temperature(),
+            max_upload_bytes=_env_int("MOSHI_MAX_UPLOAD_BYTES", 2 * 1024 * 1024),
+            max_pdf_pages=_env_int("MOSHI_MAX_PDF_PAGES", 30),
+            max_text_chars=_env_int("MOSHI_MAX_TEXT_CHARS", 150_000),
             connect_timeout=_env_float("MOSHI_OLLAMA_CONNECT_TIMEOUT", 3.0),
             read_timeout=_env_float("MOSHI_OLLAMA_READ_TIMEOUT", 120.0),
         )

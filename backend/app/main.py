@@ -4,6 +4,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.intake_routes import router as intake_router
 from app.api.routes import router
 from app.config import Settings
 from app.providers.ollama import OllamaProvider
@@ -26,6 +27,7 @@ def create_app(
         allow_headers=["*"],
     )
     application.include_router(router)
+    application.include_router(intake_router)
     return application
 
 

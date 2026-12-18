@@ -32,7 +32,7 @@ The status panel reports backend, Ollama, and model availability. It lists insta
 
 ## Current scope
 
-Implemented in this phase: app scaffold, local health/model status, Ollama provider interface and transport, and frontend system status panel. Uploads, document parsing, analysis, jobs, review/approval, and exports are not implemented yet.
+Implemented: local health/model status, the Ollama provider interface, and safe upload plus extraction preview for DOCX, PDF, Markdown, and TXT. Uploads default to 2 MB maximum, PDFs to 30 pages, and extracted text to 150,000 characters; these limits can be set with `MOSHI_MAX_UPLOAD_BYTES`, `MOSHI_MAX_PDF_PAGES`, and `MOSHI_MAX_TEXT_CHARS`. Temporary upload files are removed after preview. Scanned PDFs are not OCR-processed. Analysis, jobs, review/approval, and exports are not implemented yet.
 
 ## Development checks
 

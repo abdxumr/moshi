@@ -37,4 +37,4 @@ export interface Finding {
   evidence: string; issue: string; impact: string; question: string; confidence: number
 }
 export interface AnalysisResult { findings: Finding[]; stats: { by_severity: Record<string, number> } }
-export interface Job { job_id?: string; state: 'queued'|'running'|'done'|'cancelled'|'failed'; progress: { windows_done:number; windows_total:number; windows_skipped:number; pairs_done:number; pairs_total:number; elapsed_s:number; eta_s:number|null }; findings: Finding[]; stats: { dropped_invalid:number; windows_failed:number }; error?:string }
+export interface Job { job_id?: string; state: 'queued'|'running'|'done'|'cancelled'|'failed'; progress: { windows_done:number; windows_total:number; windows_skipped:number; pairs_done:number; pairs_total:number; elapsed_s:number; eta_s:number|null }; findings: Finding[]; stats: { dropped_invalid:number; dropped_contradicted:number; windows_failed:number }; error?:string }

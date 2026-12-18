@@ -49,4 +49,10 @@ describe('FindingsPanel', () => {
     render(<FindingsPanel analysis={null} error="Analysis unavailable" onHighlight={vi.fn()} />)
     expect(screen.getByRole('alert')).toHaveTextContent('Analysis unavailable')
   })
+
+  it('labels model findings as suggestions to verify', () => {
+    const modelAnalysis: AnalysisResult = { stats: { by_severity: {} }, findings: [{ ...analysis.findings[0], id: 'F-003', source: 'llm' }] }
+    render(<FindingsPanel analysis={modelAnalysis} error="" onHighlight={vi.fn()} />)
+    expect(screen.getByText('model suggestion, verify')).toBeInTheDocument()
+  })
 })

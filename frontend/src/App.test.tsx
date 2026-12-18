@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+﻿import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import StatusPanel from './components/StatusPanel'
 import type { HealthStatus } from './api/types'
@@ -150,7 +150,7 @@ describe('full analysis progress', () => {
       blocks: [{ id: 'E-001', kind: 'paragraph', text: 'REQ-1 shall be TBD for access.', level: null, section_path: 'Access', page: null, source_index: 0, is_header: false }],
       warnings: [], stats: { blocks: 1, headings: 0, characters: 30, pages: null }, extraction_confidence: 1,
     }
-    const job = { state: 'done', progress: { windows_done: 2, windows_total: 2, windows_skipped: 0, pairs_done: 1, pairs_total: 1, elapsed_s: 10, eta_s: 0 }, findings: [], stats: { dropped_invalid: 2, windows_failed: 1 } }
+    const job = { state: 'done', progress: { windows_done: 2, windows_total: 2, windows_skipped: 0, pairs_done: 1, pairs_total: 1, elapsed_s: 10, eta_s: 0 }, findings: [], stats: { dropped_invalid: 2, dropped_contradicted: 0, windows_failed: 1 } }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const json = (payload: unknown) => ({ ok: true, json: async () => payload })
@@ -169,7 +169,7 @@ describe('full analysis progress', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Preview text' }))
       await screen.findByText('E-001')
       fireEvent.click(screen.getByRole('button', { name: 'Analyze (Full)' }))
-      expect(await screen.findByText(/Complete · 0 findings · 2 discarded · 1 windows failed/)).toBeInTheDocument()
+      expect(await screen.findByText(/Complete.*0 findings.*2 discarded.*0 contradicted.*1 windows failed/)).toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
     }

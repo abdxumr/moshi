@@ -38,7 +38,7 @@ To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload
 
 ## Tuning model windows
 
-With Ollama running locally and the default sample available, compare window and finding limits in-process (no backend server is needed) with `npm.cmd run tune`. Options include `--configs "1000:3,1000:5,1500:4,2800:5"`, `--pairs`, `--show-titles`, `--doc`, `--model`, and `--timeout-s 2400`. Results are written under `backend/tools/out/`. Runtime settings can also be set with `MOSHI_WINDOW_CHARS` (default 1500), `MOSHI_MAX_FINDINGS_PER_WINDOW` (default 4), and `MOSHI_NUM_PREDICT`.
+With Ollama running locally and the default sample available, compare window and finding limits in-process (no backend server is needed) with `npm.cmd run tune`. Options include `--configs "1000:3,1000:5,1500:4,2800:5"`, `--pairs`, `--show-titles`, `--doc`, `--model`, and `--timeout-s 2400`. Results are written under `backend/tools/out/`. Real-model tuning on the sample favored smaller windows: the defaults are `MOSHI_WINDOW_CHARS=1000` and `MOSHI_MAX_FINDINGS_PER_WINDOW=3`. You can override both, along with `MOSHI_NUM_PREDICT`, through the environment.
 
 ## Development checks
 

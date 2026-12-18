@@ -20,6 +20,13 @@ def test_settings_env_configures_window_and_finding_caps(monkeypatch):
     assert schema_for_max(5)["properties"]["findings"]["maxItems"] == 5
 
 
+def test_settings_defaults_use_tuned_window_and_finding_caps(monkeypatch):
+    monkeypatch.delenv("MOSHI_WINDOW_CHARS", raising=False)
+    monkeypatch.delenv("MOSHI_MAX_FINDINGS_PER_WINDOW", raising=False)
+    settings = Settings.from_env()
+    assert (settings.window_chars, settings.max_findings_per_window) == (1000, 3)
+
+
 def test_findings_limit_drops_and_counts_extras():
     doc = NormalizedDocument()
     doc.add_block("paragraph", "The system shall provide a measurable function for this service.", "A")
@@ -123,5 +130,5 @@ def test_health_exposes_effective_settings(make_client):
 
     client = make_client(lambda request: httpx.Response(200, json={"models": []}))
     response = client.get("/api/health").json()
-    assert response["window_chars"] == 1500
-    assert response["max_findings_per_window"] == 4
+    assert response["window_chars"] == 1000
+    assert response["max_findings_per_window"] == 3

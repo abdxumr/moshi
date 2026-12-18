@@ -49,8 +49,8 @@ class Settings:
     model: str = "qwen3:4b"
     num_ctx: int = 4096
     num_predict: int = 600
-    window_chars: int = 1500
-    max_findings_per_window: int = 4
+    window_chars: int = 1000
+    max_findings_per_window: int = 3
     temperature: float = 0.0
     max_upload_bytes: int = 2 * 1024 * 1024
     max_pdf_pages: int = 30
@@ -68,8 +68,8 @@ class Settings:
             model=os.getenv("MOSHI_MODEL", "qwen3:4b"),
             num_ctx=_env_int("MOSHI_NUM_CTX", 4096),
             num_predict=_env_int("MOSHI_NUM_PREDICT", 600),
-            window_chars=_env_int("MOSHI_WINDOW_CHARS", 1500),
-            max_findings_per_window=_env_int("MOSHI_MAX_FINDINGS_PER_WINDOW", 4),
+            window_chars=_env_int("MOSHI_WINDOW_CHARS", 1000),
+            max_findings_per_window=_env_int("MOSHI_MAX_FINDINGS_PER_WINDOW", 3),
             temperature=_env_temperature(),
             max_upload_bytes=_env_int("MOSHI_MAX_UPLOAD_BYTES", 2 * 1024 * 1024),
             max_pdf_pages=_env_int("MOSHI_MAX_PDF_PAGES", 30),

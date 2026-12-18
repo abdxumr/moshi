@@ -151,3 +151,79 @@ def test_campusbook_approval_to_export_integration(make_client):
     assert "CAMPUSBOOK_REJECTED_MARKER" not in all_text and "CAMPUSBOOK_PENDING_MARKER" not in all_text
     changelog = next(table for table in revised.tables if table.rows and table.rows[0].cells[1].text == "Finding ID")
     assert [row.cells[1].text for row in changelog.rows[1:]] == ["F-001", "F-002", "F-003"]
+
+
+@pytest.mark.parametrize(
+    ("action", "text", "expected"),
+    [
+        ("replace", "Rule finding revised paragraph.", "Rule finding revised paragraph."),
+        ("insert_after", "Rule finding added paragraph.", "Rule finding added paragraph."),
+    ],
+)
+def test_rule_no_change_can_be_edited_approved_and_exported_without_changing_source(
+    make_client, action, text, expected
+):
+    from io import BytesIO
+
+    import httpx
+    from docx import Document
+
+    fixture = Path(__file__).parent / "fixtures" / "CampusBook-SRS-sample.docx"
+    source_bytes = fixture.read_bytes()
+    client = make_client(lambda request: httpx.Response(200, json={"models": []}))
+    uploaded = client.post(
+        "/api/documents",
+        files={"file": (fixture.name, source_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"document_type": "SRS"},
+    ).json()
+    value = _docs[uploaded["document_id"]]
+    block = next(block for block in uploaded["blocks"] if block["kind"] == "paragraph")
+    finding = {
+        "id": "F-001", "source": "rule", "rule_id": "R001", "title": "Rule finding",
+        "category": "incompleteness", "severity": "medium",
+        "location": {"section_path": block["section_path"], "excerpt_id": block["id"]},
+        "related_excerpt_ids": [], "evidence": block["text"], "issue": "Unclear.",
+        "impact": "Could vary.", "question": "What applies?",
+        "proposal": {"action": "no_change", "text": ""}, "confidence": .8,
+    }
+    value["analysis"] = {"findings": [finding], "stats": {"by_severity": {"medium": 1}}}
+    review_url = f"/api/documents/{uploaded['document_id']}/review"
+    finding_url = f"/api/documents/{uploaded['document_id']}/findings/F-001"
+    review = client.get(review_url).json()["findings"][0]
+    assert review["effective_proposal"] == {"action": "no_change", "text": ""}
+    assert review["applicable"] is False
+    assert review["applicability_reason"]
+    edited = client.patch(finding_url, json={"decision": "approved", "edited": {"action": action, "text": text}})
+    assert edited.status_code == 200
+    decision = next(iter(value["review"]["decisions"].values()))
+    assert decision["original_proposal"] == {"action": "no_change", "text": ""}
+    assert client.get(review_url).json()["findings"][0]["effective_proposal"] == {"action": action, "text": text}
+
+    source_path = value["directory"] / "source.docx"
+    original = source_path.read_bytes()
+    exported = client.post(f"/api/documents/{uploaded['document_id']}/export", json={"formats": ["revised"]})
+    assert exported.status_code == 200 and exported.json()["summary"]["applied"] == 1
+    name = exported.json()["files"][0]["name"]
+    revised = Document(BytesIO(client.get(f"/api/documents/{uploaded['document_id']}/exports/{name}").content))
+    output_text = "\n".join(paragraph.text for paragraph in revised.paragraphs)
+    assert expected in output_text
+    assert source_path.read_bytes() == original == source_bytes
+    client.delete(f"/api/documents/{uploaded['document_id']}")
+
+
+def test_empty_edit_text_returns_422_and_table_row_is_explained(export_review_doc):
+    client, doc, _ = export_review_doc
+    review_url = f"/api/documents/{doc['document_id']}/review"
+    finding_url = f"/api/documents/{doc['document_id']}/findings/F-001"
+    client.get(review_url)
+    for action in ("replace", "insert_after"):
+        response = client.patch(finding_url, json={"decision": "approved", "edited": {"action": action, "text": "  "}})
+        assert response.status_code == 422
+    block = _docs[doc["document_id"]]["document"]["blocks"][0]
+    block["kind"] = "table_row"
+    client.patch(finding_url, json={"decision": "approved", "edited": {"action": "replace", "text": "Revised."}})
+    finding = client.get(review_url).json()["findings"][0]
+    assert finding["applicable"] is False
+    assert "table rows" in finding["applicability_reason"]
+    preview = client.get(f"/api/documents/{doc['document_id']}/review/preview").json()
+    assert preview["not_applicable"][0]["reason"] == finding["applicability_reason"]

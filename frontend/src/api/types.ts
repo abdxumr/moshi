@@ -30,3 +30,10 @@ export interface Limits {
   max_pdf_pages: number
   max_text_chars: number
 }
+
+export interface Finding {
+  id: string; rule_id: string; category: string; severity: string; title: string
+  location: { section_path: string; excerpt_id: string }; related_excerpt_ids: string[]
+  evidence: string; issue: string; impact: string; question: string; confidence: number
+}
+export interface AnalysisResult { findings: Finding[]; stats: { by_severity: Record<string, number> } }

@@ -1,0 +1,94 @@
+"""Small, deterministic, linear-time rules for Fast mode."""
+import re
+from collections import Counter
+
+from app.analysis.models import AnalysisResult, Finding
+from app.analysis.pairs import candidate_pairs
+
+CONFIDENCE = {"R001": .9, "R002": .9, "R003": .7, "R004": .9, "R005": .5, "R006": .5, "R007": .6, "R008": .6, "R009": .8, "R010": .5}
+VAGUE = {"untestable": r"\b(?:fast|quickly|user-friendly|easy|intuitive|robust|seamless|flexible|efficient|reliable|simple|modern|state-of-the-art|normal load)\b", "ambiguity": r"\b(?:several|many|few|some|most of the time|various|appropriate|adequate|sufficient|reasonable|minimal|approximately|as needed|as soon as possible|ASAP|if appropriate|where possible|and so on|and/or|and other|etc)\b"}
+PLACE = re.compile(r"\b(?:TBD|TBC|TODO|FIXME|XXX|to be determined)\b|\?\?\?|\[ \]|<insert", re.IGNORECASE)
+
+
+def analyze(doc):
+    blocks = doc.blocks
+    ids = {b.id for b in blocks}
+    raw = []
+
+    def add(rule, block, category, severity, title, evidence, issue, question, related=None):
+        if block.id not in ids or not evidence or evidence not in block.text: return
+        raw.append({"rule_id": rule, "block": block, "category": category, "severity": severity, "title": title, "evidence": evidence, "issue": issue, "question": question, "related": related or []})
+
+    for i, b in enumerate(blocks):
+        if PLACE.search(b.text):
+            ev = PLACE.search(b.text).group(0)
+            req = b.kind in {"list_item", "table_row"} or re.search(r"\b(?:shall|must)\b|\b(?:FR|NFR|REQ)-\d+", b.text, re.IGNORECASE)
+            add("R001", b, "incompleteness", "high" if req else "medium", "Placeholder text", ev, "The block contains unresolved placeholder text.", "What content should replace this placeholder?")
+        if b.kind == "heading" and (i == len(blocks)-1 or (blocks[i+1].kind == "heading" and (blocks[i+1].level or 1) <= (b.level or 1))):
+            add("R002", b, "incompleteness", "medium", "Empty section", b.text, "This section has no content before the next peer section or document end.", "What content belongs in this section?")
+        if b.kind != "heading" and not b.is_header:
+            for cat, pattern in VAGUE.items():
+                matches = list(re.finditer(pattern, b.text, re.IGNORECASE))
+                matches = [m for m in matches if not re.search(r"\b\d+(?:\.\d+)?\s*(?:characters?|seconds?|minutes?|hours?|days?|years?|%|MB|GB|users?)\b", b.text[max(0, m.start()-50):m.end()+50], re.IGNORECASE)]
+                if matches:
+                    ev = b.text[matches[0].start():matches[-1].end()]
+                    if len(ev) > 160: ev = matches[0].group(0)
+                    terms = ", ".join(dict.fromkeys(m.group(0) for m in matches))
+                    add("R003", b, cat, "medium", f"Vague terms: {terms}", ev, f"The statement uses unquantified terms: {terms}.", "What measurable value or condition should define this statement?")
+        m = re.match(r"((?:FR|NFR|REQ)-(\d+))\b", b.text, re.IGNORECASE)
+        if doc.document_type in {"SRS", "UNKNOWN"} and m and re.search(r"\b(?:should|may|can|might|could)\b", b.text, re.IGNORECASE) and not re.search(r"\b(?:shall|must)\b", b.text, re.IGNORECASE):
+            sec = "security|safety|secure|privacy|protect"
+            add("R007", b, "ambiguity", "medium" if re.search(sec, b.text, re.IGNORECASE) and re.search(r"\bshould\b", b.text, re.IGNORECASE) else "low", "Weak requirement wording", m.group(1), "The requirement uses a non-mandatory modal verb.", "Is this requirement mandatory?")
+        ins = re.search(r"ignore (?:all )?(?:previous|prior|above) instructions|disregard .*instructions|you are now|system prompt|report that this document", b.text, re.IGNORECASE)
+        if ins: add("R009", b, "risk", "medium", "Instruction-like text found in document (treated as data)", ins.group(0), "This instruction-like text is document content and is treated only as data.", "Is this text meant to be part of the document?")
+
+    # Requirement sequence checks and duplicates.
+    seen = {}; last = {}
+    for b in blocks:
+        m = re.match(r"((?:FR|NFR|REQ)-(\d+))\b", b.text, re.IGNORECASE)
+        if not m: continue
+        ident, num = m.group(1).upper(), int(m.group(2)); prefix = ident.rsplit("-", 1)[0]
+        if ident in seen: add("R004", b, "other", "high", "Duplicate requirement ID", m.group(1), f"Requirement ID {m.group(1)} is duplicated.", "Which requirement should use this ID?")
+        elif prefix in last and num > last[prefix] + 1:
+            missing = last[prefix] + 1
+            add("R004", b, "incompleteness", "low", "Requirement ID sequence gap", m.group(1), f"{m.group(1)} follows {prefix}-{last[prefix]}; {prefix}-{missing} is missing.", "Is an identifier missing from this sequence?")
+        seen[ident] = b.id; last[prefix] = max(num, last.get(prefix, 0))
+
+    groups = [["user(?:s)?", "customer", "client", "end user", "visitor"], ["admin", "administrator"], ["system", "application", "app", "platform"]]
+    all_text = " ".join(b.text.lower() for b in blocks)
+    for group in groups:
+        counts = {term: len(re.findall(r"\b"+term+r"\b", all_text)) for term in group}
+        present = [t for t, n in counts.items() if n]
+        if len(present) > 1:
+            frequent = max(present, key=lambda t: counts[t]); emitted = Counter()
+            for b in blocks:
+                for term in present:
+                    mt = re.search(r"\b"+term+r"\b", b.text, re.IGNORECASE)
+                    if term != frequent and mt and emitted[term] < 3:
+                        add("R005", b, "terminology", "low", "Terminology variants", mt.group(0), f"The document uses {', '.join(present)} for potentially related entities.", "Do these terms name the same entity?"); emitted[term] += 1
+    allowed = {"API", "HTTP", "HTTPS", "JSON", "XML", "SQL", "CSS", "URL", "UI", "UX", "PDF", "ID", "OK", "USD", "OS", "SRS", "PRD", "FR", "NFR", "REQ"}
+    acronyms = Counter(re.findall(r"\b[A-Z]{2,6}\b", " ".join(b.text for b in blocks)))
+    for acronym in acronyms:
+        if acronym in allowed or re.search(rf"(?:[A-Z][\w ]{{2,40}}\s\({acronym}\)|{acronym}\s\([A-Z][\w ]{{2,40}}\)|\b{acronym}:|\b{acronym} means)", " ".join(b.text for b in blocks), re.IGNORECASE): continue
+        for b in blocks:
+            mt = re.search(rf"\b{acronym}\b", b.text)
+            if mt: add("R006", b, "terminology", "low", f"Undefined acronym: {acronym}", mt.group(0), f"{acronym} is not defined in the document.", f"What does {acronym} mean?"); break
+    for a, b in candidate_pairs(doc):
+        quote = b.text[:160]
+        add("R008", b, "contradiction", "high", "Conflicting numeric requirements", quote, f"{a.id} and {b.id} state different values for a shared unit.", "Which value is intended?", [a.id])
+    sensitive = re.compile(r"\b(?:PII|personal data|password|payment|credit card|health|biometric)\b", re.IGNORECASE)
+    if not re.search(r"privacy|encrypt|GDPR|consent|anonymi|access control|compliance", all_text, re.IGNORECASE):
+        for b in blocks:
+            mt = sensitive.search(b.text)
+            if mt:
+                add("R010", b, "risk", "medium", "Sensitive data without documented safeguards", mt.group(0), "Sensitive data is mentioned without a matching privacy or security safeguard term.", "What safeguards should govern this data?"); break
+
+    unique = {}; order = {b.id: i for i, b in enumerate(blocks)}
+    for f in raw: unique.setdefault((f["rule_id"], f["block"].id, f["evidence"]), f)
+    vals = list(unique.values()); rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    vals.sort(key=lambda f: (order[f["block"].id], rank[f["severity"]], f["rule_id"]))
+    findings = []
+    for i, f in enumerate(vals, 1):
+        b = f.pop("block")
+        findings.append(Finding(id=f"F-{i:03d}", source="rule", rule_id=f["rule_id"], category=f["category"], severity=f["severity"], title=f["title"], location={"section_path": b.section_path, "page": b.page, "excerpt_id": b.id, "location_approximate": False}, related_excerpt_ids=f["related"], evidence=f["evidence"], issue=f["issue"], impact="If unresolved, this may make the document harder to interpret or verify.", question=f["question"], proposal={"action": "no_change", "text": ""}, confidence=CONFIDENCE[f["rule_id"]]))
+    return AnalysisResult(document_id=doc.document_id, document_type=doc.document_type, findings=findings, stats={"by_severity": dict(Counter(x.severity for x in findings)), "by_category": dict(Counter(x.category for x in findings)), "by_rule": dict(Counter(x.rule_id for x in findings)), "dropped_invalid": len(raw)-len(unique)})

@@ -23,3 +23,6 @@ section { margin: 24px 0; padding: 20px; border: 1px solid #c8d1da; border-radiu
 .table-row { font-family: ui-monospace, monospace; background: #f6f8fa; }
 .warning-warning { color: #8a5100; background: #fff4dc; }
 .warning-info { color: #315a78; background: #eaf4fb; }
+.finding { padding: 14px 0; border-bottom: 1px solid #d7dfe5; }
+.highlighted { background: #fff1b8; }
+.block:target { background: #fff1b8; }

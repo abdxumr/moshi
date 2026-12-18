@@ -1,4 +1,4 @@
-import type { HealthStatus, Limits, NormalizedDocument } from './types'
+import type { AnalysisResult, HealthStatus, Limits, NormalizedDocument } from './types'
 
 export async function getHealth(): Promise<HealthStatus> {
   const response = await fetch('/api/health')
@@ -34,4 +34,11 @@ export async function getLimits(): Promise<Limits> {
 export async function deleteDocument(id: string): Promise<void> {
   const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })
   if (!response.ok) throw new Error(`Could not remove document (${response.status})`)
+}
+
+export async function analyzeDocument(id: string, mode: 'fast' | 'full'): Promise<AnalysisResult> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(id)}/analyze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) })
+  const result = await response.json().catch(() => null) as AnalysisResult | { detail?: string } | null
+  if (!response.ok) throw new Error((result as { detail?: string } | null)?.detail ?? `Analysis failed (${response.status})`)
+  return result as AnalysisResult
 }

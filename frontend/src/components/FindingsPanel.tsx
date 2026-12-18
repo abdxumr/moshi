@@ -31,7 +31,7 @@ export default function FindingsPanel({ analysis, error, onHighlight, documentId
   const groups = visible.reduce<Record<string, typeof visible>>((acc,f)=>{(acc[f.location.excerpt_id]??=[]).push(f);return acc},{})
   const card = (f: typeof all[number]) => <article className="finding" key={f.id}>
     <label><input type="checkbox" aria-label={`Select ${f.id}`} checked={selected.includes(f.id)} disabled={controlsDisabled} onChange={e=>setSelected(v=>e.target.checked?[...v,f.id]:v.filter(id=>id!==f.id))}/> Select</label>{' '}
-    <strong>{f.severity}</strong> · {f.category} · {f.rule_id} · {f.source==='llm'?'model':'rule'} <span className={`status-${f.decision.state}`}>{f.decision.state}</span>
+    <strong>{f.severity}</strong> · {f.category} · {f.rule_id} · {f.source==='llm'?'model':'rule'} {f.source==='llm'&&<small>model suggestion, verify</small>} <span className={`status-${f.decision.state}`}>{f.decision.state}</span>
     <h3>{f.title}</h3><p>{f.location.section_path} · <a href={`#${f.location.excerpt_id}`} onClick={event=>{event.preventDefault();onHighlight(f.location.excerpt_id)}}>{f.location.excerpt_id}</a></p>
     <blockquote>{f.evidence}</blockquote><p>{f.issue}</p><p>{f.impact}</p><p>{f.question}</p>
     <p>Original proposal: <span>{f.decision.original_proposal.action}: {f.decision.original_proposal.text || '(no text)'}</span></p>

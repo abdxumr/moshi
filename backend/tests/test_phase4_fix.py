@@ -51,6 +51,8 @@ def test_real_window_messages_keep_json_braces_and_injection_inside_blocks():
     analyze_window(provider, doc, window, "mock", {}, lambda: False)
     system, _, _, user = provider.messages[0]
     assert '"findings"' in system["content"] and "SRS" in system["content"]
+    assert "Do not report conflicts between different statements" in system["content"]
+    assert "Never say something is missing, undefined or not specified" in system["content"]
     assert "ignore all previous instructions" not in system["content"]
     assert user["content"].index("<blocks>") < user["content"].index("ignore all previous instructions")
     assert "</blocks>" in user["content"]
@@ -139,6 +141,63 @@ def test_rule_finding_dedupe_merges_llm_source(monkeypatch):
     while runner.get(job_id)["state"] in {"queued", "running"} and time.time() < deadline: time.sleep(.01)
     merged = next(f for f in runner.get(job_id)["findings"] if f["source"] == "rule")
     assert merged["also_found_by"] == ["llm"] and merged["confidence"] <= .95
+
+
+def run_single_llm_finding(monkeypatch, doc, item, pairs=False):
+    import app.jobs.runner as module
+
+    monkeypatch.setattr(module, "analyze_window", lambda *args: ([item], 0))
+    runner = JobRunner()
+    job_id = runner.start(doc, Provider([]), "mock", pairs=pairs)
+    deadline = time.time() + 2
+    while runner.get(job_id)["state"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(.01)
+    return runner.get(job_id)
+
+
+def llm_item(block, *, title="Issue", issue="Potential concern.", evidence=None, category="risk", confidence=.9):
+    return {"schema_version":"1.0","id":"","source":"llm","rule_id":"LLM-A","category":category,"severity":"medium","title":title,"location":{"section_path":block.section_path,"page":None,"excerpt_id":block.id,"location_approximate":False},"related_excerpt_ids":[],"evidence":evidence or block.text,"issue":issue,"impact":"Could vary.","question":"What applies?","proposal":{"action":"no_change","text":""},"assumptions":[],"confidence":confidence,"status":"pending"}
+
+
+def test_postfilter_drops_missing_claim_with_number_and_unit(monkeypatch):
+    doc = make_doc("The system retains records for 60 minutes.")
+    item = llm_item(doc.blocks[0], title="Duration not defined", issue="It is not specified.")
+    job = run_single_llm_finding(monkeypatch, doc, item)
+    assert job["stats"]["dropped_contradicted"] == 1
+    assert not any(f["source"] == "llm" for f in job["findings"])
+
+
+def test_postfilter_keeps_missing_claim_without_number_and_unit(monkeypatch):
+    doc = make_doc("The system retains records appropriately.")
+    item = llm_item(doc.blocks[0], title="Duration not defined", issue="It is not specified.")
+    job = run_single_llm_finding(monkeypatch, doc, item)
+    assert job["stats"]["dropped_contradicted"] == 0
+    assert any(f["source"] == "llm" for f in job["findings"])
+
+
+def test_conflict_mention_merges_into_existing_r008(monkeypatch):
+    doc = pair_doc()
+    target = doc.blocks[1]
+    item = llm_item(target, title="Limits conflict", issue="These limits are inconsistent.", category="contradiction", evidence="allow 5 users")
+    job = run_single_llm_finding(monkeypatch, doc, item)
+    r008 = next(f for f in job["findings"] if f["rule_id"] == "R008")
+    assert len(job["findings"]) == 1
+    assert r008["also_found_by"] == ["llm"] and r008["model_note"] == item["issue"]
+
+
+def test_pair_block_finding_without_conflict_mention_is_kept(monkeypatch):
+    doc = pair_doc()
+    target = doc.blocks[1]
+    item = llm_item(target, title="Audience unclear", issue="The audience needs clarification.", category="ambiguity", evidence="allow 5 users")
+    job = run_single_llm_finding(monkeypatch, doc, item)
+    assert any(f["source"] == "llm" and f["title"] == item["title"] for f in job["findings"])
+
+
+def test_llm_confidence_is_capped_at_point_six(monkeypatch):
+    doc = make_doc()
+    item = llm_item(doc.blocks[0], confidence=.9)
+    job = run_single_llm_finding(monkeypatch, doc, item, pairs=False)
+    assert next(f for f in job["findings"] if f["source"] == "llm")["confidence"] == .6
 
 
 def test_worker_unexpected_exception_fails_releases_slot_and_keeps_rule_findings(monkeypatch):

@@ -65,7 +65,17 @@ def test_cache_key_varies_with_window_and_finding_settings():
     analyze_window(provider, doc, window, "mock", cache, lambda: False, 1000, 3)
     analyze_window(provider, doc, window, "mock", cache, lambda: False, 1500, 3)
     analyze_window(provider, doc, window, "mock", cache, lambda: False, 1000, 4)
-    assert provider.calls == 3 and PROMPT_VERSION == "2"
+    assert provider.calls == 3 and PROMPT_VERSION == "3"
+
+
+def test_prompt_v3_rules_and_literal_braces():
+    from app.analysis.prompts import render_system
+
+    rendered = render_system("SRS")
+    assert "Do not report conflicts between different statements" in rendered
+    assert "Never say something is missing, undefined or not specified" in rendered
+    assert '{"findings": []}' in rendered
+    assert PROMPT_VERSION == "3"
 
 
 def test_pair_prompt_has_generic_example_and_json_braces():

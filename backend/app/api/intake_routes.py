@@ -11,13 +11,16 @@ from threading import RLock
 from typing import Annotated
 from uuid import uuid4
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.analysis.rules import analyze
 from app.intake.validation import read_limited, validate_extension, validate_signature
+from app.jobs.runner import runner
 from app.parsers.docx import parse_docx
 from app.parsers.pdf import parse_pdf
 from app.parsers.text import parse_text
+from app.providers.base import ProviderError
 
 router = APIRouter(prefix="/api")
 _docs: dict[str, dict] = {}; _lock = RLock()
@@ -70,7 +73,7 @@ async def upload_document(request: Request, file: Annotated[UploadFile, File()],
         name = Path(file.filename or "document").name
         doc.display_name = re.sub(r"[^\w. -]", "_", name).strip(" .") or "document"
         doc.file_type = extension[1:]; doc.sha256 = sha256(data).hexdigest(); doc.document_type = document_type
-        with _lock: _docs[doc_id] = {"document": doc.to_dict(), "directory": directory, "created": datetime.now(UTC).timestamp(), "analysis": None}
+        with _lock: _docs[doc_id] = {"document": doc.to_dict(), "directory": directory, "created": datetime.now(UTC).timestamp(), "analysis": None, "jobs": []}
         return doc.to_dict()
     except HTTPException:
         shutil.rmtree(directory, ignore_errors=True); raise
@@ -89,13 +92,32 @@ def get_document(request: Request, document_id: str) -> dict:
 def delete_document(document_id: str) -> None:
     with _lock: value = _docs.pop(document_id, None)
     if not value: raise HTTPException(404, "Document not found or expired.")
+    for job_id in value.get("jobs", []): runner.cancel(job_id)
+    runner.cleanup_document(document_id)
     try: _remove_directory(value["directory"])
     except OSError: pass
 
 @router.post("/documents/{document_id}/analyze")
-def analyze_document(document_id: str, payload: dict) -> dict:
+def analyze_document(document_id: str, payload: dict, request: Request) -> dict:
     if payload.get("mode") == "full":
-        raise HTTPException(501, "Full mode (model analysis) arrives in Phase 4")
+        with _lock: value = _docs.get(document_id)
+        if not value: raise HTTPException(404, "Document not found or expired.")
+        from dataclasses import replace
+
+        from app.parsers.models import NormalizedDocument
+        from app.providers.ollama import OllamaProvider
+        settings=request.app.state.settings
+        model=payload.get("model") or settings.model
+        try:
+            installed=request.app.state.provider.list_models()
+        except (httpx.HTTPError, ValueError, ProviderError):
+            raise HTTPException(503,"Ollama is unreachable; rule findings remain available.")
+        if model not in installed: raise HTTPException(422,"The selected model is not installed.")
+        provider=OllamaProvider(replace(settings,model=model),transport=request.app.state.provider.transport)
+        try: job_id=runner.start(NormalizedDocument.model_validate(value["document"]),provider,model,payload.get("sections"),payload.get("pairs",True))
+        except RuntimeError as exc: raise HTTPException(409,str(exc)) from exc
+        value["jobs"].append(job_id)
+        return {"job_id":job_id}
     if payload.get("mode") != "fast": raise HTTPException(422, "Mode must be fast or full.")
     with _lock: value = _docs.get(document_id)
     if not value: raise HTTPException(404, "Document not found or expired.")
@@ -104,6 +126,19 @@ def analyze_document(document_id: str, payload: dict) -> dict:
     data = result.model_dump()
     with _lock: value["analysis"] = data
     return data
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str) -> dict:
+    result=runner.get(job_id)
+    if result is None: raise HTTPException(404,"Job not found or expired.")
+    return result
+
+
+@router.delete("/jobs/{job_id}")
+def cancel_job(job_id: str) -> dict:
+    if not runner.cancel(job_id): raise HTTPException(404,"Job not found or expired.")
+    return {"state":"cancelling"}
 
 @router.get("/documents/{document_id}/findings")
 def get_findings(document_id: str) -> dict:

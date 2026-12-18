@@ -84,7 +84,8 @@ class OllamaProvider(ModelProvider):
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str):
             raise TypeError("Ollama response did not contain message.content")
-        decoded = json.loads(content)
+        from app.analysis.validate import clean_json
+        decoded = json.loads(clean_json(content))
         if not isinstance(decoded, dict):
             raise TypeError("Ollama JSON response must be an object")
         return decoded

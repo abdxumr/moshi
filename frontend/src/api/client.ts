@@ -1,4 +1,4 @@
-import type { AnalysisResult, HealthStatus, Limits, NormalizedDocument } from './types'
+import type { AnalysisResult, HealthStatus, Job, Limits, NormalizedDocument } from './types'
 
 export async function getHealth(): Promise<HealthStatus> {
   const response = await fetch('/api/health')
@@ -42,3 +42,10 @@ export async function analyzeDocument(id: string, mode: 'fast' | 'full'): Promis
   if (!response.ok) throw new Error((result as { detail?: string } | null)?.detail ?? `Analysis failed (${response.status})`)
   return result as AnalysisResult
 }
+
+export async function startFull(id:string, model:string, sections:string[], pairs:boolean):Promise<{job_id:string}> {
+  const response=await fetch(`/api/documents/${encodeURIComponent(id)}/analyze`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'full',model,sections,pairs})})
+  const payload=await response.json() as {job_id?:string;detail?:string}; if(!response.ok) throw new Error(payload.detail??`Analysis failed (${response.status})`); return payload as {job_id:string}
+}
+export async function getJob(id:string):Promise<Job>{const response=await fetch(`/api/jobs/${encodeURIComponent(id)}`);if(!response.ok)throw new Error(`Job check failed (${response.status})`);return response.json() as Promise<Job>}
+export async function cancelJob(id:string):Promise<void>{await fetch(`/api/jobs/${encodeURIComponent(id)}`,{method:'DELETE'})}

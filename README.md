@@ -32,7 +32,9 @@ The status panel reports backend, Ollama, and model availability. It lists insta
 
 ## Current scope
 
-Implemented: local health/model status, the Ollama provider interface, and safe upload plus extraction preview for DOCX, PDF, Markdown, and TXT. Uploads default to 2 MB maximum, PDFs to 30 pages, and extracted text to 150,000 characters; these limits can be set with `MOSHI_MAX_UPLOAD_BYTES`, `MOSHI_MAX_PDF_PAGES`, and `MOSHI_MAX_TEXT_CHARS`. Temporary upload files are removed after preview. Scanned PDFs are not OCR-processed. Analysis, jobs, review/approval, and exports are not implemented yet.
+Implemented: local health/model status, safe upload and extraction, deterministic Fast analysis, and Full mode with validated Ollama findings, background progress, cancellation, and an in-memory response cache. Full mode is CPU intensive: expect roughly 15–40 minutes for a 20-page document on the target 8 GB machine. Choose a smaller section, close heavy apps, and use Fast mode when Ollama is unavailable. The first model call may take longer while weights load. Scanned PDFs are not OCR-processed. Review/approval and exports are not implemented yet.
+
+To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload a document, choose an installed model, and select **Analyze (Full)**. For the real-model smoke run (not part of automated checks), use `npm.cmd run smoke` while the app is running.
 
 ## Development checks
 

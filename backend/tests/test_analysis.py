@@ -40,7 +40,7 @@ def test_fast_analysis_api_and_mode_errors(make_client):
     upload = client.post("/api/documents", files={"file": ("spec.docx", memory.getvalue())}, data={"document_type": "SRS"})
     assert upload.status_code == 200
     doc_id = upload.json()["document_id"]
-    assert client.post(f"/api/documents/{doc_id}/analyze", json={"mode": "full"}).status_code == 501
+    assert client.post(f"/api/documents/{doc_id}/analyze", json={"mode": "full"}).status_code == 422
     result = client.post(f"/api/documents/{doc_id}/analyze", json={"mode": "fast"})
     assert result.status_code == 200 and result.json()["findings"]
     assert client.get(f"/api/documents/{doc_id}/findings").json() == result.json()

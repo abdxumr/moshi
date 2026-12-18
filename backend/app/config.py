@@ -55,7 +55,7 @@ class Settings:
     max_text_chars: int = 150_000
     document_ttl_seconds: int = 3600
     connect_timeout: float = 3.0
-    read_timeout: float = 120.0
+    read_timeout: float = 180.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,5 +72,5 @@ class Settings:
             max_text_chars=_env_int("MOSHI_MAX_TEXT_CHARS", 150_000),
             document_ttl_seconds=_env_int("MOSHI_DOCUMENT_TTL_SECONDS", 3600),
             connect_timeout=_env_float("MOSHI_OLLAMA_CONNECT_TIMEOUT", 3.0),
-            read_timeout=_env_float("MOSHI_OLLAMA_READ_TIMEOUT", 120.0),
+            read_timeout=_env_float("MOSHI_OLLAMA_READ_TIMEOUT", 180.0),
         )

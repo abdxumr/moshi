@@ -32,8 +32,9 @@ export interface Limits {
 }
 
 export interface Finding {
-  id: string; rule_id: string; category: string; severity: string; title: string
+  id: string; source?: 'rule'|'llm'; rule_id: string; category: string; severity: string; title: string
   location: { section_path: string; excerpt_id: string }; related_excerpt_ids: string[]
   evidence: string; issue: string; impact: string; question: string; confidence: number
 }
 export interface AnalysisResult { findings: Finding[]; stats: { by_severity: Record<string, number> } }
+export interface Job { job_id?: string; state: 'queued'|'running'|'done'|'cancelled'|'failed'; progress: { windows_done:number; windows_total:number; windows_skipped:number; pairs_done:number; pairs_total:number; elapsed_s:number; eta_s:number|null }; findings: Finding[]; stats: { dropped_invalid:number; windows_failed:number }; error?:string }

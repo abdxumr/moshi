@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { analyzeDocument, deleteDocument, getHealth, getLimits, getModels, uploadDocument } from './api/client'
-import type { AnalysisResult, HealthStatus, NormalizedDocument } from './api/types'
+import { analyzeDocument, cancelJob, deleteDocument, getHealth, getJob, getLimits, getModels, startFull, uploadDocument } from './api/client'
+import type { AnalysisResult, HealthStatus, Job, NormalizedDocument } from './api/types'
 import StatusPanel from './components/StatusPanel'
 import UploadForm from './components/UploadForm'
 import ExtractionPreview from './components/ExtractionPreview'
@@ -8,53 +8,16 @@ import type { Limits } from './api/types'
 import FindingsPanel from './components/FindingsPanel'
 
 export default function App() {
-  const [health, setHealth] = useState<HealthStatus | null>(null)
-  const [backendReachable, setBackendReachable] = useState(true)
-  const [models, setModels] = useState<string[]>([])
-  const [selectedModel, setSelectedModel] = useState('')
-  const [document, setDocument] = useState<NormalizedDocument | null>(null)
-  const [limits, setLimits] = useState<Limits | null>(null)
-  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
-  const [analysisError, setAnalysisError] = useState('')
-  const [highlightedId, setHighlightedId] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => { getLimits().then(setLimits).catch(() => setLimits(null)) }, [])
-
-  useEffect(() => {
-    let active = true
-    Promise.all([getHealth(), getModels()])
-      .then(([result, installedModels]) => {
-        if (!active) return
-        setHealth(result)
-        setModels(installedModels)
-        setBackendReachable(true)
-        setSelectedModel(installedModels.includes(result.default_model)
-          ? result.default_model
-          : installedModels[0] ?? '')
-      })
-      .catch(() => {
-        if (active) setBackendReachable(false)
-      })
-    return () => { active = false }
-  }, [])
-
-  return (
-    <main>
-      <h1>Moshi</h1>
-      <p>Local system status</p>
-      <StatusPanel
-        health={health}
-        backendReachable={backendReachable}
-        models={models}
-        selectedModel={selectedModel}
-        onModelChange={setSelectedModel}
-      />
-      <UploadForm limits={limits} onUpload={async (file, type) => { setAnalysis(null); setDocument(await uploadDocument(file, type)) }} />
-      {document && <div><button type="button" disabled={busy} onClick={async () => { setBusy(true); setAnalysisError(''); try { setAnalysis(await analyzeDocument(document.document_id, 'fast')) } catch (e) { setAnalysisError(e instanceof Error ? e.message : 'Analysis failed') } finally { setBusy(false) } }}>{busy ? 'Analyzing…' : 'Analyze (Fast)'}</button> <button type="button" disabled title="Coming in Phase 4">Analyze (Full) — Coming in Phase 4</button></div>}
-      <ExtractionPreview document={document} onRemove={async () => { if (document) { await deleteDocument(document.document_id); setDocument(null); setAnalysis(null) } }} highlightedId={highlightedId} />
-      {document && <p>Findings are advisory suggestions. Nothing in your document is changed.</p>}
-      <FindingsPanel analysis={analysis} error={analysisError} onHighlight={setHighlightedId} />
-    </main>
-  )
+  const [health,setHealth]=useState<HealthStatus|null>(null),[backendReachable,setBackendReachable]=useState(true),[models,setModels]=useState<string[]>([]),[selectedModel,setSelectedModel]=useState(''),[document,setDocument]=useState<NormalizedDocument|null>(null),[limits,setLimits]=useState<Limits|null>(null),[analysis,setAnalysis]=useState<AnalysisResult|null>(null),[analysisError,setAnalysisError]=useState(''),[highlightedId,setHighlightedId]=useState(''),[busy,setBusy]=useState(false),[job,setJob]=useState<Job|null>(null),[sections,setSections]=useState<string[]>([]),[pairs,setPairs]=useState(true)
+  useEffect(()=>{getLimits().then(setLimits).catch(()=>setLimits(null))},[])
+  useEffect(()=>{let active=true;Promise.all([getHealth(),getModels()]).then(([h,m])=>{if(!active)return;setHealth(h);setModels(m);setBackendReachable(true);setSelectedModel(m.includes(h.default_model)?h.default_model:m[0]??'')}).catch(()=>{if(active)setBackendReachable(false)});return()=>{active=false}},[])
+  useEffect(()=>{if(!job?.job_id||!['queued','running'].includes(job.state))return;const timer=window.setInterval(()=>{getJob(job.job_id!).then(next=>{setJob({...next,job_id:job.job_id});setAnalysis({findings:next.findings,stats:{by_severity:{}}})}).catch(e=>setAnalysisError(e instanceof Error?e.message:'Job polling failed'))},2000);return()=>window.clearInterval(timer)},[job?.job_id,job?.state])
+  const topSections=document?[...new Set(document.blocks.filter(b=>b.kind==='heading').map(b=>b.section_path.split(' > ')[0]))]:[]
+  return <main><h1>Moshi</h1><p>Local system status</p><StatusPanel health={health} backendReachable={backendReachable} models={models} selectedModel={selectedModel} onModelChange={setSelectedModel}/>
+    <UploadForm limits={limits} onUpload={async(file,type)=>{setAnalysis(null);setJob(null);setDocument(await uploadDocument(file,type))}}/>
+    {document&&<div><button type="button" disabled={busy} onClick={async()=>{setBusy(true);setAnalysisError('');try{setAnalysis(await analyzeDocument(document.document_id,'fast'))}catch(e){setAnalysisError(e instanceof Error?e.message:'Analysis failed')}finally{setBusy(false)}}}>{busy?'Analyzing…':'Analyze (Fast)'}</button>{' '}<button type="button" disabled={health?.model_status!=='ok'||!models.length||!!job&&['queued','running'].includes(job.state)} onClick={async()=>{setAnalysisError('');setAnalysis(null);try{const started=await startFull(document.document_id,selectedModel,sections,pairs);const first=await getJob(started.job_id);setJob({...first,job_id:started.job_id});setAnalysis({findings:first.findings,stats:{by_severity:{}}})}catch(e){setAnalysisError(e instanceof Error?e.message:'Analysis failed')}}}>Analyze (Full)</button>
+      {topSections.length>0&&<fieldset><legend>Sections (all by default)</legend>{topSections.map(s=><label key={s}><input type="checkbox" checked={sections.length===0||sections.includes(s)} onChange={e=>setSections(x=>e.target.checked?[...new Set([...x,s])]:x.filter(v=>v!==s))}/>{s} </label>)}</fieldset>}<label><input type="checkbox" checked={pairs} onChange={e=>setPairs(e.target.checked)}/>Check contradictions</label></div>}
+    {job&&<section aria-label="Full analysis progress"><p>Close heavy apps while this runs. The first step is slower while the model loads.</p><progress value={job.progress.windows_done} max={Math.max(1,job.progress.windows_total)}/><p>Windows {job.progress.windows_done}/{job.progress.windows_total} · Pairs {job.progress.pairs_done}/{job.progress.pairs_total} · Elapsed {job.progress.elapsed_s}s{job.progress.eta_s!==null?` · ETA ${job.progress.eta_s}s`:''}</p>{['queued','running'].includes(job.state)&&<button onClick={()=>job.job_id&&cancelJob(job.job_id)}>Cancel</button>}{job.state==='failed'&&<p role="alert">{job.error}</p>}{job.state==='done'&&<p>Complete · {job.findings.length} findings · {job.stats.dropped_invalid} discarded · {job.stats.windows_failed} windows failed</p>}{job.state==='cancelled'&&<p>Cancelled · findings so far are retained.</p>}</section>}
+    <ExtractionPreview document={document} onRemove={async()=>{if(document){await deleteDocument(document.document_id);setDocument(null);setAnalysis(null);setJob(null)}}} highlightedId={highlightedId}/>{document&&<p>Findings are advisory suggestions. Nothing in your document is changed.</p>}<FindingsPanel analysis={analysis} error={analysisError} onHighlight={setHighlightedId}/>
+  </main>
 }

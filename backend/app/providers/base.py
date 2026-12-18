@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 
+class ProviderError(Exception):
+    """Raised when a provider returns data that cannot be used safely."""
+
+
 class ModelProvider(ABC):
     @abstractmethod
     def list_models(self) -> list[str]:

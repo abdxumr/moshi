@@ -8,13 +8,26 @@ if (-not $PythonLauncher) {
 }
 
 $SelectedPython = $null
-foreach ($Version in @('3.13', '3.12')) {
-    & py -$Version --version *> $null
-    if ($LASTEXITCODE -eq 0) { $SelectedPython = $Version; break }
+try {
+    & py -3.13 --version 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $SelectedPython = '3.13' }
+} catch {
+    $SelectedPython = $null
 }
+
 if (-not $SelectedPython) {
-    throw 'Python 3.13 or 3.12 was not found through the py launcher. Install one of those versions and rerun npm.cmd run setup.'
+    try {
+        & py -3.12 --version 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $SelectedPython = '3.12' }
+    } catch {
+        $SelectedPython = $null
+    }
 }
+
+if (-not $SelectedPython) {
+    throw 'Neither Python 3.13 nor Python 3.12 was found through the py launcher. Install Python 3.13 or 3.12, then rerun npm.cmd run setup.'
+}
+Write-Host "Using Python $SelectedPython to create backend\.venv."
 
 $VenvPython = Join-Path $ProjectRoot 'backend\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $VenvPython)) {

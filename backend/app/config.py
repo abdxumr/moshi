@@ -1,7 +1,7 @@
 """Environment-backed application settings without a settings dependency."""
 
-from dataclasses import dataclass
 import os
+from dataclasses import dataclass
 
 
 def _env_float(name: str, default: float) -> float:

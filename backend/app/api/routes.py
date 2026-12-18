@@ -2,7 +2,10 @@
 
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Request
+
+from app.providers.base import ProviderError
 
 router = APIRouter(prefix="/api")
 
@@ -18,7 +21,7 @@ def health(request: Request) -> dict[str, Any]:
     try:
         installed = provider.list_models()
         reachable = True
-    except Exception:
+    except (httpx.HTTPError, ValueError, ProviderError):
         installed = []
         reachable = False
 
@@ -48,6 +51,6 @@ def health(request: Request) -> dict[str, Any]:
 def models(request: Request) -> dict[str, list[str]]:
     try:
         installed = get_provider(request).list_models()
-    except Exception:
+    except (httpx.HTTPError, ValueError, ProviderError):
         installed = []
     return {"installed_models": installed}

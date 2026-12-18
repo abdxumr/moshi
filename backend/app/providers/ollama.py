@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings
-from app.providers.base import ModelProvider
+from app.providers.base import ModelProvider, ProviderError
 
 
 class OllamaProvider(ModelProvider):
@@ -37,8 +37,17 @@ class OllamaProvider(ModelProvider):
 
     def list_models(self) -> list[str]:
         payload = self._request("GET", "/api/tags").json()
-        models = payload.get("models", [])
-        return [model["name"] for model in models if isinstance(model, dict) and model.get("name")]
+        if not isinstance(payload, dict) or not isinstance(payload.get("models", []), list):
+            raise ProviderError("Ollama returned an invalid model list")
+        model_names = []
+        for model in payload.get("models", []):
+            if not isinstance(model, dict):
+                raise ProviderError("Ollama returned an invalid model entry")
+            name = model.get("name")
+            if not isinstance(name, str):
+                raise ProviderError("Ollama returned a model without a name")
+            model_names.append(name)
+        return model_names
 
     def health(self) -> bool:
         try:
@@ -74,8 +83,8 @@ class OllamaProvider(ModelProvider):
         message = payload.get("message", {})
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str):
-            raise ValueError("Ollama response did not contain message.content")
+            raise TypeError("Ollama response did not contain message.content")
         decoded = json.loads(content)
         if not isinstance(decoded, dict):
-            raise ValueError("Ollama JSON response must be an object")
+            raise TypeError("Ollama JSON response must be an object")
         return decoded

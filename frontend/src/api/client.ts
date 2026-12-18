@@ -1,4 +1,4 @@
-import type { AnalysisResult, HealthStatus, Job, Limits, NormalizedDocument } from './types'
+import type { AnalysisResult, HealthStatus, Job, Limits, NormalizedDocument, ReviewData, ReviewPreview } from './types'
 
 export async function getHealth(): Promise<HealthStatus> {
   const response = await fetch('/api/health')
@@ -49,3 +49,7 @@ export async function startFull(id:string, model:string, sections:string[], pair
 }
 export async function getJob(id:string):Promise<Job>{const response=await fetch(`/api/jobs/${encodeURIComponent(id)}`);if(!response.ok)throw new Error(`Job check failed (${response.status})`);return response.json() as Promise<Job>}
 export async function cancelJob(id:string):Promise<void>{await fetch(`/api/jobs/${encodeURIComponent(id)}`,{method:'DELETE'})}
+export async function getReview(id:string):Promise<ReviewData>{const r=await fetch(`/api/documents/${encodeURIComponent(id)}/review`);if(!r.ok)throw new Error(`Review unavailable (${r.status})`);return r.json() as Promise<ReviewData>}
+export async function getReviewPreview(id:string):Promise<ReviewPreview>{const r=await fetch(`/api/documents/${encodeURIComponent(id)}/review/preview`);if(!r.ok)throw new Error(`Preview unavailable (${r.status})`);return r.json() as Promise<ReviewPreview>}
+export async function decideFinding(documentId:string,findingId:string,decision:'pending'|'approved'|'rejected',edited?:{action:string;text:string}):Promise<void>{const r=await fetch(`/api/documents/${encodeURIComponent(documentId)}/findings/${encodeURIComponent(findingId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,...(edited?{edited}:{})})});if(!r.ok)throw new Error(`Decision failed (${r.status})`)}
+export async function bulkDecide(documentId:string,ids:string[],decision:'approved'|'rejected'):Promise<void>{const r=await fetch(`/api/documents/${encodeURIComponent(documentId)}/findings/bulk`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,decision})});if(!r.ok)throw new Error(`Bulk decision failed (${r.status})`)}

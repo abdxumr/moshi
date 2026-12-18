@@ -36,7 +36,7 @@ class JobRunner:
             settings = settings or Settings.from_env()
             job_id=uuid4().hex; model=model or settings.model; rules=analyze(doc).findings; windows, skipped=build_windows(doc,sections,settings.window_chars)
             pair_list=candidate_pairs(doc)[:int(os.getenv("MOSHI_MAX_PAIRS","12"))] if pairs else []
-            record={"state":"queued","cancel":threading.Event(),"provider":provider,"document_id":doc.document_id,"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}
+            record={"state":"queued","finalized":False,"cancel":threading.Event(),"provider":provider,"document_id":doc.document_id,"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}
             self.jobs[job_id]=record; self.active=job_id
             threading.Thread(target=self._work,args=(job_id,doc,provider,model,windows,pair_list,settings),daemon=True).start()
             return job_id
@@ -95,6 +95,7 @@ class JobRunner:
                 job["state"]="failed"; job["error"]="internal error, see server log"
         finally:
             job["progress"]["elapsed_s"] = round(time.time() - job["started"], 1)
+            job["finalized"] = True
             with self.lock:
                 if self.active == job_id:
                     self.active = None

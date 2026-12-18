@@ -18,6 +18,9 @@ export interface DocumentBlock {
 }
 
 export interface NormalizedDocument {
+  display_name?: string
+  file_type?: string
+  sha256?: string
   blocks: DocumentBlock[]
   stats: { blocks: number; headings: number; characters: number; pages: number | null }
   warnings: { level: 'info' | 'warning'; message: string }[]
@@ -43,3 +46,5 @@ export interface ReviewDecision { state: 'pending'|'approved'|'rejected'; origin
 export interface ReviewFinding extends Finding { decision:ReviewDecision; effective_proposal:{action:string;text:string}; applicable:boolean; applicability_reason:string|null }
 export interface ReviewData { findings:ReviewFinding[]; summary:{pending:number;approved:number;rejected:number;applicable_approved:number}; carry_over:{carried:number;dropped:number;new:number}; running:boolean }
 export interface ReviewPreview { changes:Array<{finding_id:string;excerpt_id:string;source_index:number;action:string;before:string;after:string}>; not_applicable:Array<{finding_id:string;title:string;reason:string}> }
+export interface ExportCapabilities { pdf_available:boolean; pdf_reason:string|null }
+export interface ExportResult { files:Array<{name:string;kind:string;bytes:number;sha256:string}>; summary:{applied:number;not_applied:Array<{finding_id:string;reason:string}>;pending:number;rejected:number;approved_questions:number} }

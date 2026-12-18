@@ -1,4 +1,4 @@
-import type { AnalysisResult, HealthStatus, Job, Limits, NormalizedDocument, ReviewData, ReviewPreview } from './types'
+import type { AnalysisResult, ExportCapabilities, ExportResult, HealthStatus, Job, Limits, NormalizedDocument, ReviewData, ReviewPreview } from './types'
 
 export async function getHealth(): Promise<HealthStatus> {
   const response = await fetch('/api/health')
@@ -53,3 +53,5 @@ export async function getReview(id:string):Promise<ReviewData>{const r=await fet
 export async function getReviewPreview(id:string):Promise<ReviewPreview>{const r=await fetch(`/api/documents/${encodeURIComponent(id)}/review/preview`);if(!r.ok)throw new Error(`Preview unavailable (${r.status})`);return r.json() as Promise<ReviewPreview>}
 export async function decideFinding(documentId:string,findingId:string,decision:'pending'|'approved'|'rejected',edited?:{action:string;text:string}):Promise<void>{const r=await fetch(`/api/documents/${encodeURIComponent(documentId)}/findings/${encodeURIComponent(findingId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,...(edited?{edited}:{})})});if(!r.ok)throw new Error(`Decision failed (${r.status})`)}
 export async function bulkDecide(documentId:string,ids:string[],decision:'approved'|'rejected'):Promise<void>{const r=await fetch(`/api/documents/${encodeURIComponent(documentId)}/findings/bulk`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,decision})});if(!r.ok)throw new Error(`Bulk decision failed (${r.status})`)}
+export async function getExportCapabilities():Promise<ExportCapabilities>{const r=await fetch('/api/export/capabilities');if(!r.ok)throw new Error(`Export capabilities unavailable (${r.status})`);return r.json() as Promise<ExportCapabilities>}
+export async function exportDocument(id:string,formats:string[],highlight:boolean):Promise<ExportResult>{const r=await fetch(`/api/documents/${encodeURIComponent(id)}/export`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({formats,highlight})});const data=await r.json() as ExportResult|{detail?:string};if(!r.ok)throw new Error((data as {detail?:string}).detail??`Export failed (${r.status})`);return data as ExportResult}

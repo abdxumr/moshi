@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -13,9 +14,12 @@ from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.analysis.rules import analyze
+from app.export.files import create_exports, pdf_available
+from app.export.models import ExportFindings
 from app.intake.validation import read_limited, validate_extension, validate_signature
 from app.jobs.runner import runner
 from app.parsers.docx import parse_docx
@@ -32,6 +36,81 @@ from app.review.store import (
 
 router = APIRouter(prefix="/api")
 _docs: dict[str, dict] = {}; _lock = RLock()
+
+
+class ExportRequest(BaseModel):
+    formats: list[str] = Field(min_length=1)
+    highlight: bool = True
+
+    @field_validator("formats")
+    @classmethod
+    def valid_formats(cls, value):
+        if any(item not in {"report", "json", "revised", "pdf"} for item in value):
+            raise ValueError("formats may include report, json, revised, and pdf")
+        return list(dict.fromkeys(value))
+
+
+@router.get("/schema/findings")
+def findings_schema():
+    return ExportFindings.model_json_schema()
+
+
+@router.get("/export/capabilities")
+def export_capabilities():
+    return {"pdf_available": pdf_available() is not None, "pdf_reason": None if pdf_available() else "LibreOffice is not installed; PDF export is unavailable."}
+
+
+@router.post("/documents/{document_id}/export")
+def export_document(document_id: str, payload: ExportRequest):
+    with _lock:
+        try:
+            value, findings, finalized = _review_findings(document_id)
+        except HTTPException as exc:
+            if exc.status_code == 404 and document_id in _docs:
+                raise HTTPException(409, "Export is available after findings are finalized.") from exc
+            raise
+        if not finalized:
+            raise HTTPException(409, "Export is available after analysis reaches a terminal state.")
+        if "pdf" in payload.formats and not pdf_available():
+            raise HTTPException(422, "LibreOffice is not installed; PDF export is unavailable.")
+        session = {**value, "findings": findings, "analysis": value.get("analysis") or {"stats": {}}, "review": value["review"]}
+        if value.get("latest_job"):
+            job = runner.get(value["latest_job"])
+            if job:
+                session["model"] = job.get("model")
+                session["mode"] = "full"
+                session["analysis"] = {"stats": job.get("stats", {})}
+        elif value.get("analysis"):
+            session["mode"] = value["analysis"].get("mode", "fast")
+        exports_dir = value["directory"] / "exports"
+        source_path = value["directory"] / f"source.{value['document']['file_type']}"
+        try:
+            return create_exports(session, source_path, exports_dir, payload.formats, payload.highlight, session.get("model"))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            raise HTTPException(422, "Could not generate exports safely.") from exc
+
+
+@router.get("/documents/{document_id}/exports")
+def list_exports(document_id: str):
+    with _lock:
+        value = _docs.get(document_id)
+        if not value: raise HTTPException(404, "Document not found or expired.")
+        folder = value["directory"] / "exports"
+        return {"files": [{"name": file.name, "bytes": file.stat().st_size} for file in sorted(folder.iterdir()) if file.is_file()] if folder.is_dir() else {"files": []}}
+
+
+@router.get("/documents/{document_id}/exports/{name}")
+def download_export(document_id: str, name: str):
+    if ".." in name or "/" in name or "\\" in name or Path(name).name != name:
+        raise HTTPException(404, "Export not found.")
+    with _lock:
+        value = _docs.get(document_id)
+        if not value: raise HTTPException(404, "Document not found or expired.")
+        path = value["directory"] / "exports" / name
+        if not path.is_file(): raise HTTPException(404, "Export not found.")
+        response = FileResponse(path, media_type={".md": "text/markdown; charset=utf-8", ".json": "application/json", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf"}.get(path.suffix, "application/octet-stream"), filename=name)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
 def _remove_directory(directory: Path) -> None:
     def retry_writable(function, path, _error):

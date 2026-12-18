@@ -1,6 +1,7 @@
 """Ollama HTTP provider."""
 
 import json
+import threading
 from typing import Any
 
 import httpx
@@ -24,6 +25,15 @@ class OllamaProvider(ModelProvider):
             pool=settings.connect_timeout,
         )
         self.transport = transport
+        self._client_lock = threading.Lock()
+        self._active_client: httpx.Client | None = None
+
+    def cancel_current(self) -> None:
+        """Close the active request's client so httpx aborts an in-flight call."""
+        with self._client_lock:
+            client = self._active_client
+        if client is not None:
+            client.close()
 
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         with httpx.Client(
@@ -62,10 +72,13 @@ class OllamaProvider(ModelProvider):
         json_schema: dict[str, Any],
         options: dict[str, Any],
     ) -> dict[str, Any]:
-        payload = self._request(
-            "POST",
-            "/api/chat",
-            json={
+        with httpx.Client(base_url=self.settings.ollama_url, timeout=self.timeout, transport=self.transport) as client:
+            with self._client_lock:
+                self._active_client = client
+            try:
+                response = client.post(
+                    "/api/chat",
+                    json={
                 "model": self.settings.model,
                 "messages": messages,
                 "stream": False,
@@ -78,8 +91,14 @@ class OllamaProvider(ModelProvider):
                     "num_predict": self.settings.num_predict,
                 },
                 "keep_alive": "5m",
-            },
-        ).json()
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+            finally:
+                with self._client_lock:
+                    if self._active_client is client:
+                        self._active_client = None
         message = payload.get("message", {})
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str):

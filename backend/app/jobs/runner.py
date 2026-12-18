@@ -1,17 +1,21 @@
 """Single-worker in-memory analysis jobs."""
+import logging
 import os
 import threading
 import time
+import traceback
 from uuid import uuid4
 
 import httpx
 
 from app.analysis.llm import InvalidModelOutput, analyze_window, title_similarity
 from app.analysis.pairs import candidate_pairs
-from app.analysis.prompts import PAIR_SYSTEM
+from app.analysis.prompts import render_pair_messages
 from app.analysis.rules import analyze
 from app.analysis.windows import build_windows
 from app.providers.base import ProviderError
+
+logger = logging.getLogger(__name__)
 
 
 class JobRunner:
@@ -20,10 +24,10 @@ class JobRunner:
 
     def start(self, doc, provider, model=None, sections=None, pairs=True):
         with self.lock:
-            if self.active and self.jobs.get(self.active, {}).get("state") in {"queued","running"}: raise RuntimeError("A full analysis job is already active.")
+            if self.active is not None: raise RuntimeError("A full analysis job is already active.")
             job_id=uuid4().hex; model=model or "qwen3:4b"; rules=analyze(doc).findings; windows, skipped=build_windows(doc,sections)
             pair_list=candidate_pairs(doc)[:int(os.getenv("MOSHI_MAX_PAIRS","12"))] if pairs else []
-            record={"state":"queued","cancel":threading.Event(),"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}
+            record={"state":"queued","cancel":threading.Event(),"provider":provider,"document_id":doc.document_id,"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}
             self.jobs[job_id]=record; self.active=job_id
             threading.Thread(target=self._work,args=(job_id,doc,provider,model,windows,pair_list),daemon=True).start()
             return job_id
@@ -38,11 +42,12 @@ class JobRunner:
                     with self.call_lock: findings,dropped=analyze_window(provider,doc,window,model,self.cache,job["cancel"].is_set)
                 except InvalidModelOutput:
                     job["stats"]["windows_failed"]+=1;job["progress"]["windows_done"]+=1
+                    self._update_progress(job, times)
                     continue
                 times.append(time.time()-start); job["stats"]["dropped_invalid"]+=dropped
                 for f in findings:
                     key=(f["location"]["excerpt_id"],f["category"])
-                    duplicate=next((r for r in job["findings"] if r["location"]["excerpt_id"]==key[0] and (r["category"]==key[1] or r["source"]=="rule" and r["category"]==key[1]) and title_similarity(r["title"],f["title"])>=.5),None)
+                    duplicate=next((r for r in job["findings"] if r["location"]["excerpt_id"]==key[0] and r["category"]==key[1] and (r["source"]=="rule" or title_similarity(r["title"],f["title"])>=.5)),None)
                     if duplicate:
                         if duplicate["source"]=="rule": duplicate["also_found_by"]=["llm"]; duplicate["confidence"]=min(.95,duplicate["confidence"]+.1)
                         elif duplicate["source"]=="llm": duplicate["confidence"]=min(.85,duplicate["confidence"]+.1)
@@ -52,11 +57,12 @@ class JobRunner:
                     if not f["question"].strip(): f["confidence"]-=.1
                     f["confidence"]=min(.85,max(.1,f["confidence"]))
                     f["id"]=f"F-{len(job['findings'])+1:03d}"; job["findings"].append(f)
-                p=job["progress"]; p["windows_done"]+=1; p["elapsed_s"]=round(time.time()-job["started"],1); p["eta_s"]=round((sum(times)/len(times))*(p["windows_total"]-p["windows_done"]),1)
+                job["progress"]["windows_done"]+=1
+                self._update_progress(job, times)
             if job["state"]!="cancelled":
                 for a,b in pair_list:
                     if job["cancel"].is_set(): job["state"]="cancelled"; break
-                    result=provider.chat_json([{"role":"system","content":PAIR_SYSTEM},{"role":"user","content":f"A: {a.text}\nB: {b.text}"}],{"type":"object","properties":{"conflict":{"type":"boolean"},"reason":{"type":"string"}},"required":["conflict","reason"],"additionalProperties":False},{"num_ctx":4096,"num_predict":100,"temperature":0})
+                    result=provider.chat_json(render_pair_messages(a.text, b.text),{"type":"object","properties":{"conflict":{"type":"boolean"},"reason":{"type":"string"}},"required":["conflict","reason"],"additionalProperties":False},{"num_ctx":4096,"num_predict":100,"temperature":0})
                     finding=next((f for f in job["findings"] if f["rule_id"]=="R008" and f["location"]["excerpt_id"]==b.id and a.id in f["related_excerpt_ids"]),None)
                     if finding:
                         reason=str(result.get("reason", ""))[:300]
@@ -64,26 +70,57 @@ class JobRunner:
                         else: finding["confidence"]=max(0,finding["confidence"]-.2);finding["model_note"]="Model did not see a conflict: "+reason
                     job["progress"]["pairs_done"]+=1
                 if job["state"] not in {"cancelled","failed"}: job["state"]="done"
-        except (ProviderError, httpx.HTTPError, ValueError, TypeError):
-            job["stats"]["windows_failed"]+=1; job["state"]="failed"; job["error"]="Model provider unavailable or analysis failed. Rule findings remain available."
-        finally: job["progress"]["elapsed_s"]=round(time.time()-job["started"],1)
+        except (ProviderError, httpx.HTTPError) as exc:
+            logger.warning("Full analysis provider failure (%s): %s", type(exc).__name__, exc, exc_info=True)
+            if job["cancel"].is_set():
+                job["state"]="cancelled"
+            else:
+                job["state"]="failed"; job["error"]="Model provider unavailable; rule findings remain available."
+        except Exception as exc:  # noqa: BLE001 - worker boundary must fail the job for any exception
+            logger.error("Full analysis internal error (%s): %s\n%s", type(exc).__name__, exc, traceback.format_exc())
+            if job["cancel"].is_set():
+                job["state"]="cancelled"
+            else:
+                job["state"]="failed"; job["error"]="internal error, see server log"
+        finally:
+            job["progress"]["elapsed_s"] = round(time.time() - job["started"], 1)
+            with self.lock:
+                if self.active == job_id:
+                    self.active = None
 
     def get(self, job_id):
         with self.lock:
             job=self.jobs.get(job_id)
             if not job: return None
-            return {k:v for k,v in job.items() if k!="cancel"}
+            return {k:v for k,v in job.items() if k not in {"cancel", "provider", "document_id"}}
+
+    @staticmethod
+    def _update_progress(job, times):
+        progress = job["progress"]
+        progress["elapsed_s"] = round(time.time() - job["started"], 1)
+        if times:
+            progress["eta_s"] = round((sum(times) / len(times)) * (progress["windows_total"] - progress["windows_done"]), 1)
 
     def cancel(self, job_id):
         with self.lock:
             job=self.jobs.get(job_id)
             if not job: return False
             job["cancel"].set()
+            if job["state"] in {"queued", "running"}:
+                job["state"] = "cancelled"
+            provider = job.get("provider")
+            if provider is not None and hasattr(provider, "cancel_current"):
+                provider.cancel_current()
             if job["state"]=="queued": job["state"]="cancelled"
             return True
 
     def cleanup_document(self, document_id):
-        self.cache.clear()
+        with self.lock:
+            expired = [job_id for job_id, job in self.jobs.items() if job.get("document_id") == document_id]
+            for job_id in expired:
+                self.cancel(job_id)
+                self.jobs.pop(job_id, None)
+            self.cache.clear()
 
 
 runner=JobRunner()

@@ -36,6 +36,9 @@ def _cleanup(ttl: int) -> None:
     with _lock:
         for key, value in list(_docs.items()):
             if value["created"] < cutoff:
+                for job_id in value.get("jobs", []):
+                    runner.cancel(job_id)
+                runner.cleanup_document(key)
                 try: _remove_directory(value["directory"])
                 except OSError: pass
                 del _docs[key]

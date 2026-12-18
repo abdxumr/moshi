@@ -34,7 +34,7 @@ The status panel reports backend, Ollama, and model availability. It lists insta
 
 Implemented: local health/model status, safe upload and extraction, deterministic Fast analysis, and Full mode with validated Ollama findings, background progress, cancellation, and an in-memory response cache. Full mode is CPU intensive: expect roughly 15–40 minutes for a 20-page document on the target 8 GB machine. Choose a smaller section, close heavy apps, and use Fast mode when Ollama is unavailable. The first model call may take longer while weights load. Scanned PDFs are not OCR-processed. Review/approval and exports are not implemented yet.
 
-To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload a document, choose an installed model, and select **Analyze (Full)**. For the real-model smoke run (not part of automated checks), use `npm.cmd run smoke` while the app is running.
+To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload a document, choose an installed model, optionally uncheck sections or contradiction checking, then select **Analyze (Full)**. Progress and findings update while it runs; Cancel stops the current model request when possible. For the real-model smoke run (not part of automated checks), use `npm.cmd run smoke` while the app is running. Set `MOSHI_SMOKE_TIMEOUT_S` to change its 2400-second overall timeout.
 
 ## Development checks
 

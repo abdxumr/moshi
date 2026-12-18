@@ -4,7 +4,7 @@ import re
 import httpx
 from pydantic import ValidationError
 
-from app.analysis.prompts import FEW_SHOT_ASSISTANT, FEW_SHOT_USER, PROMPT_VERSION, SYSTEM
+from app.analysis.prompts import PROMPT_VERSION, render_repair_messages, render_window_messages
 from app.analysis.validate import SCHEMA, parse_findings
 from app.providers.base import ProviderError
 
@@ -18,10 +18,12 @@ def analyze_window(provider, doc, window, model: str, cache: dict, cancel) -> tu
     key = __import__("hashlib").sha256((model + PROMPT_VERSION + window["text"]).encode()).hexdigest()
     if key in cache: payload = cache[key]
     else:
-        user = f"<document_type>{doc.document_type}</document_type>\n<section>{window['section_path']}</section>\n<blocks>\n{window['text']}\n</blocks>"
-        messages = [{"role":"system","content":SYSTEM.format(doc_type=doc.document_type)}, {"role":"user","content":FEW_SHOT_USER}, {"role":"assistant","content":FEW_SHOT_ASSISTANT}, {"role":"user","content":user}]
-        try: payload = provider.chat_json(messages, SCHEMA, {"num_ctx":4096,"num_predict":600,"temperature":0})
-        except (httpx.HTTPError, ProviderError, ValueError, TypeError) as exc:
+        messages = render_window_messages(doc.document_type, window["section_path"], window["text"])
+        try:
+            payload = provider.chat_json(messages, SCHEMA, {"num_ctx":4096,"num_predict":600,"temperature":0})
+        except (httpx.HTTPError, ProviderError) as exc:
+            raise ProviderError("The model provider could not complete analysis.") from exc
+        except (ValueError, TypeError) as exc:
             repair=[*messages,{"role":"user","content":f"Your previous response failed validation: {type(exc).__name__}. Return corrected JSON matching the schema."}]
             try: payload = provider.chat_json(repair, SCHEMA, {"num_ctx":4096,"num_predict":600,"temperature":0})
             except (httpx.HTTPError, ProviderError) as retry: raise ProviderError("The model provider could not complete analysis.") from retry
@@ -29,7 +31,7 @@ def analyze_window(provider, doc, window, model: str, cache: dict, cancel) -> tu
         cache[key] = payload
     try: findings, dropped = parse_findings(payload, blocks)
     except (ValidationError, ValueError, TypeError) as exc:
-        repair=[{"role":"system","content":"Repair the previous response to match the required JSON schema. Return only JSON."},{"role":"user","content":str(exc)}]
+        repair=render_repair_messages(str(exc))
         try: payload=provider.chat_json(repair,SCHEMA,{"num_ctx":4096,"num_predict":600,"temperature":0});findings,dropped=parse_findings(payload,blocks)
         except (httpx.HTTPError, ProviderError): raise
         except (ValidationError, ValueError, TypeError) as retry: raise InvalidModelOutput("The model returned invalid structured output twice.") from retry

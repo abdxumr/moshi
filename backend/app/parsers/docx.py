@@ -14,7 +14,7 @@ from app.parsers.models import NormalizedDocument
 
 def parse_docx(data: bytes, max_chars: int) -> NormalizedDocument:
     try: source = Document(BytesIO(data))
-    except (BadZipFile, InvalidXmlError, PackageNotFoundError, KeyError, ValueError) as exc:
+    except (BadZipFile, InvalidXmlError, PackageNotFoundError, KeyError, ValueError, AttributeError) as exc:
         raise ValueError("DOCX is malformed or unreadable.") from exc
     result = NormalizedDocument(); sections: list[str] = []; levels: list[int] = []
     body = source.element.body

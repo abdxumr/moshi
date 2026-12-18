@@ -4,6 +4,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.intake_routes import cleanup_all_documents
 from app.api.intake_routes import router as intake_router
 from app.api.routes import router
 from app.config import Settings
@@ -23,11 +24,12 @@ def create_app(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_credentials=False,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["*"],
     )
     application.include_router(router)
     application.include_router(intake_router)
+    application.router.on_shutdown.append(cleanup_all_documents)
     return application
 
 

@@ -15,3 +15,11 @@ main { max-width: 720px; margin: 8vh auto; padding: 0 24px; }
 .status-backend-unreachable { border-left-color: #c33b34; }
 .status-panel label { display: block; margin: 20px 0 6px; font-weight: 600; }
 .status-panel select { min-width: 240px; padding: 8px; }
+section { margin: 24px 0; padding: 20px; border: 1px solid #c8d1da; border-radius: 8px; background: white; }
+.drop-zone { margin: 12px 0; padding: 18px; border: 2px dashed #9aa8b5; border-radius: 6px; }
+.drop-zone.dragging { background: #eaf2f8; }
+.block-list { max-height: 520px; overflow: auto; border: 1px solid #d7dfe5; padding: 8px; }
+.block { padding: 10px; border-bottom: 1px solid #e0e5e9; }
+.table-row { font-family: ui-monospace, monospace; background: #f6f8fa; }
+.warning-warning { color: #8a5100; background: #fff4dc; }
+.warning-info { color: #315a78; background: #eaf4fb; }

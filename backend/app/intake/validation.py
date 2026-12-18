@@ -45,6 +45,14 @@ def validate_signature(path: Path, extension: str) -> None:
         except BadZipFile:
             valid = False
     else:
-        valid = True
+        try:
+            path.read_bytes().decode("utf-8-sig")
+            valid = True
+        except UnicodeDecodeError:
+            try:
+                path.read_bytes().decode("cp1252")
+                valid = True
+            except UnicodeDecodeError:
+                valid = False
     if not valid:
         raise HTTPException(status_code=415, detail="File contents do not match the selected file type.")

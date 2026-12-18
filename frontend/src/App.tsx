@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { getHealth, getModels, uploadDocument } from './api/client'
+import { deleteDocument, getHealth, getLimits, getModels, uploadDocument } from './api/client'
 import type { HealthStatus, NormalizedDocument } from './api/types'
 import StatusPanel from './components/StatusPanel'
 import UploadForm from './components/UploadForm'
 import ExtractionPreview from './components/ExtractionPreview'
+import type { Limits } from './api/types'
 
 export default function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null)
@@ -11,6 +12,9 @@ export default function App() {
   const [models, setModels] = useState<string[]>([])
   const [selectedModel, setSelectedModel] = useState('')
   const [document, setDocument] = useState<NormalizedDocument | null>(null)
+  const [limits, setLimits] = useState<Limits | null>(null)
+
+  useEffect(() => { getLimits().then(setLimits).catch(() => setLimits(null)) }, [])
 
   useEffect(() => {
     let active = true
@@ -41,8 +45,8 @@ export default function App() {
         selectedModel={selectedModel}
         onModelChange={setSelectedModel}
       />
-      <UploadForm onUpload={async (file) => setDocument(await uploadDocument(file))} />
-      <ExtractionPreview document={document} />
+      <UploadForm limits={limits} onUpload={async (file, type) => setDocument(await uploadDocument(file, type))} />
+      <ExtractionPreview document={document} onRemove={async () => { if (document) { await deleteDocument(document.document_id); setDocument(null) } }} />
     </main>
   )
 }

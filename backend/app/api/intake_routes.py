@@ -1,35 +1,92 @@
-"""Document upload and extraction preview API."""
-
+"""Intake and in-memory document store API."""
+import os
+import re
+import shutil
+import stat
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+from tempfile import mkdtemp
+from threading import RLock
 from typing import Annotated
+from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
-from app.intake.storage import temporary_upload
 from app.intake.validation import read_limited, validate_extension, validate_signature
 from app.parsers.docx import parse_docx
 from app.parsers.pdf import parse_pdf
 from app.parsers.text import parse_text
 
 router = APIRouter(prefix="/api")
+_docs: dict[str, dict] = {}; _lock = RLock()
 
+def _remove_directory(directory: Path) -> None:
+    def retry_writable(function, path, _error):
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+    shutil.rmtree(directory, onerror=retry_writable)
 
-@router.post("/documents/preview")
-async def preview_document(request: Request, file: Annotated[UploadFile, File()]) -> dict:
-    settings = request.app.state.settings
+def _cleanup(ttl: int) -> None:
+    cutoff = datetime.now(UTC).timestamp() - ttl
+    with _lock:
+        for key, value in list(_docs.items()):
+            if value["created"] < cutoff:
+                try: _remove_directory(value["directory"])
+                except OSError: pass
+                del _docs[key]
+
+def cleanup_all_documents() -> None:
+    with _lock:
+        for value in _docs.values():
+            try: _remove_directory(value["directory"])
+            except OSError: pass
+        _docs.clear()
+
+@router.get("/limits")
+def limits(request: Request) -> dict:
+    s = request.app.state.settings
+    return {"max_upload_bytes": s.max_upload_bytes, "max_pdf_pages": s.max_pdf_pages, "max_text_chars": s.max_text_chars}
+
+@router.post("/documents")
+async def upload_document(request: Request, file: Annotated[UploadFile, File()], document_type: Annotated[str, Form()] = "UNKNOWN") -> dict:
+    settings = request.app.state.settings; _cleanup(settings.document_ttl_seconds)
+    if document_type not in {"SRS", "PRD", "VISION", "UNKNOWN"}: raise HTTPException(422, "Unsupported document type.")
     extension = validate_extension(file.filename)
-    with temporary_upload(extension) as path:
-        await read_limited(file, path, settings.max_upload_bytes)
+    doc_id = uuid4().hex
+    directory = Path(mkdtemp(prefix=f"moshi-{doc_id}-"))
+    path = directory / f"source{extension}"
+    try:
+        size = await read_limited(file, path, settings.max_upload_bytes)
+        if not size: raise HTTPException(422, "The uploaded file is empty.")
+        path.chmod(stat.S_IREAD)
         validate_signature(path, extension)
-        try:
-            data = path.read_bytes()
-            if extension == ".docx":
-                document = parse_docx(data, settings.max_text_chars)
-            elif extension == ".pdf":
-                document = parse_pdf(data, settings.max_pdf_pages, settings.max_text_chars)
-            else:
-                document = parse_text(data, settings.max_text_chars)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except OSError as exc:
-            raise HTTPException(status_code=422, detail="The uploaded file could not be read.") from exc
-    return document.to_dict()
+        data = path.read_bytes()
+        if extension == ".docx": doc = parse_docx(data, settings.max_text_chars)
+        elif extension == ".pdf": doc = parse_pdf(data, settings.max_pdf_pages, settings.max_text_chars)
+        else: doc = parse_text(data, settings.max_text_chars, markdown=extension == ".md")
+        doc.document_id = doc_id
+        name = Path(file.filename or "document").name
+        doc.display_name = re.sub(r"[^\w. -]", "_", name).strip(" .") or "document"
+        doc.file_type = extension[1:]; doc.sha256 = sha256(data).hexdigest(); doc.document_type = document_type
+        with _lock: _docs[doc_id] = {"document": doc.to_dict(), "directory": directory, "created": datetime.now(UTC).timestamp()}
+        return doc.to_dict()
+    except HTTPException:
+        shutil.rmtree(directory, ignore_errors=True); raise
+    except (ValueError, OSError) as exc:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise HTTPException(422, detail=str(exc) or "The uploaded file could not be read.") from exc
+
+@router.get("/documents/{document_id}")
+def get_document(request: Request, document_id: str) -> dict:
+    _cleanup(request.app.state.settings.document_ttl_seconds)
+    with _lock: value = _docs.get(document_id)
+    if not value: raise HTTPException(404, "Document not found or expired.")
+    return value["document"]
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(document_id: str) -> None:
+    with _lock: value = _docs.pop(document_id, None)
+    if not value: raise HTTPException(404, "Document not found or expired.")
+    try: _remove_directory(value["directory"])
+    except OSError: pass

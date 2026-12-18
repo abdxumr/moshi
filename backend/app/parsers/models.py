@@ -1,65 +1,56 @@
-"""Normalized document models shared by parsers and the preview API."""
-
-from dataclasses import asdict, dataclass, field
+"""Pydantic extraction models shared by parsers and the API."""
 from typing import Literal
 
-BlockKind = Literal["heading", "paragraph", "list_item", "table_cell"]
+from pydantic import BaseModel, Field
 
+BlockKind = Literal["heading", "paragraph", "list_item", "table_row", "other"]
 
-@dataclass(slots=True)
-class DocumentBlock:
+class ExtractionWarning(BaseModel):
+    level: Literal["info", "warning"]
+    message: str
+
+class DocumentBlock(BaseModel):
     id: str
     kind: BlockKind
     text: str
-    section_path: list[str]
-    page: int | None
-    source_index: int | None
+    level: int | None = None
+    section_path: str
+    page: int | None = None
+    source_index: int
+    is_header: bool = False
 
-
-@dataclass(slots=True)
-class NormalizedDocument:
-    blocks: list[DocumentBlock] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-    stats: dict[str, int] = field(default_factory=dict)
-    extraction_confidence: Literal["high", "medium", "low"] = "high"
+class NormalizedDocument(BaseModel):
+    document_id: str = ""
+    display_name: str = "document"
+    file_type: str = "txt"
+    sha256: str = ""
+    document_type: str = "UNKNOWN"
+    blocks: list[DocumentBlock] = Field(default_factory=list)
+    warnings: list[ExtractionWarning] = Field(default_factory=list)
+    stats: dict[str, int | None] = Field(default_factory=dict)
+    extraction_confidence: float = 1.0
 
     def to_dict(self) -> dict:
-        return {
-            "blocks": [asdict(block) for block in self.blocks],
-            "warnings": self.warnings,
-            "stats": self.stats,
-            "extraction_confidence": self.extraction_confidence,
-        }
+        return self.model_dump()
 
-    def add_block(
-        self,
-        kind: BlockKind,
-        text: str,
-        section_path: list[str],
-        *,
-        page: int | None = None,
-        source_index: int | None = None,
-    ) -> None:
+    def warn(self, message: str, level: str = "warning") -> None:
+        self.warnings.append(ExtractionWarning(level=level, message=message))
+
+    def add_block(self, kind: BlockKind, text: str, section_path: list[str] | str,
+                  *, page: int | None = None, source_index: int = 0,
+                  level: int | None = None, is_header: bool = False) -> None:
         text = " ".join(text.split())
-        if not text:
-            return
-        self.blocks.append(
-            DocumentBlock(
-                id=f"E-{len(self.blocks) + 1:03d}",
-                kind=kind,
-                text=text,
-                section_path=list(section_path),
-                page=page,
-                source_index=source_index,
-            )
-        )
+        if text:
+            path = section_path if isinstance(section_path, str) else " > ".join(section_path)
+            self.blocks.append(DocumentBlock(id=f"E-{len(self.blocks)+1:03d}", kind=kind,
+                text=text, level=level, section_path=path or "(document)", page=page,
+                source_index=source_index, is_header=is_header))
 
-    def finalize(self, max_chars: int) -> None:
-        char_count = sum(len(block.text) for block in self.blocks)
-        if char_count > max_chars:
+    def finalize(self, max_chars: int, pages: int | None = None) -> None:
+        chars = sum(len(block.text) for block in self.blocks)
+        if chars > max_chars:
             raise ValueError("Extracted text exceeds the configured character limit.")
-        self.stats = {
-            "block_count": len(self.blocks),
-            "character_count": char_count,
-            "page_count": max((block.page or 0 for block in self.blocks), default=0),
-        }
+        self.stats = {"blocks": len(self.blocks), "headings": sum(b.kind == "heading" for b in self.blocks),
+                      "characters": chars, "pages": pages}
+        if self.extraction_confidence >= 0.8:
+            self.warn("Extraction confidence is high because the parser found readable text without a fallback encoding or scan warning.", "info")

@@ -8,16 +8,25 @@ export interface HealthStatus {
 
 export interface DocumentBlock {
   id: string
-  kind: 'heading' | 'paragraph' | 'list_item' | 'table_cell'
+  kind: 'heading' | 'paragraph' | 'list_item' | 'table_row' | 'other'
   text: string
-  section_path: string[]
+  section_path: string
+  level: number | null
+  is_header: boolean
   page: number | null
   source_index: number | null
 }
 
 export interface NormalizedDocument {
   blocks: DocumentBlock[]
-  warnings: string[]
-  stats: { block_count: number; character_count: number; page_count: number }
-  extraction_confidence: 'high' | 'medium' | 'low'
+  stats: { blocks: number; headings: number; characters: number; pages: number | null }
+  warnings: { level: 'info' | 'warning'; message: string }[]
+  extraction_confidence: number
+  document_id: string
+}
+
+export interface Limits {
+  max_upload_bytes: number
+  max_pdf_pages: number
+  max_text_chars: number
 }

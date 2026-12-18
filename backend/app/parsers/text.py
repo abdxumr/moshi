@@ -1,54 +1,44 @@
-"""Plain text and Markdown extraction."""
-
+"""Plain text and Markdown extraction without HTML interpretation."""
 import re
 
 from app.parsers.models import NormalizedDocument
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+NUMBERED_HEADING = re.compile(r"^(\d+(?:\.\d+)*)\s+(.{1,100})$")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)(.+)$")
 
-
 def decode_text(data: bytes) -> tuple[str, list[str]]:
-    if data.startswith(b"\xef\xbb\xbf"):
-        return data.decode("utf-8-sig"), []
-    try:
-        return data.decode("utf-8"), []
+    try: return data.decode("utf-8-sig"), []
     except UnicodeDecodeError:
-        try:
-            return data.decode("cp1252"), ["Text was decoded using Windows-1252 after UTF-8 decoding failed."]
-        except UnicodeDecodeError as exc:
-            raise ValueError("Text file is not valid UTF-8 or Windows-1252.") from exc
+        try: return data.decode("cp1252"), ["Text was decoded using Windows-1252 after UTF-8 decoding failed."]
+        except UnicodeDecodeError as exc: raise ValueError("Text file is not valid UTF-8 or Windows-1252.") from exc
 
-
-def parse_text(data: bytes, max_chars: int) -> NormalizedDocument:
-    text, warnings = decode_text(data)
-    document = NormalizedDocument(warnings=warnings)
-    section_path: list[str] = []
-    heading_levels: list[int] = []
-    for source_index, raw in enumerate(text.splitlines()):
-        line = raw.strip()
-        if not line:
-            continue
-        heading_match = HEADING.match(line)
-        if heading_match:
-            level = len(heading_match.group(1))
-            heading = heading_match.group(2).strip()
-            while heading_levels and heading_levels[-1] >= level:
-                heading_levels.pop()
-                section_path.pop()
-            heading_levels.append(level)
-            section_path.append(heading)
-            document.add_block("heading", heading, section_path, source_index=source_index)
-            continue
-        list_match = LIST_ITEM.match(line)
-        if list_match:
-            document.add_block("list_item", list_match.group(1), section_path, source_index=source_index)
-        else:
-            document.add_block("paragraph", line, section_path, source_index=source_index)
-    if not document.blocks:
-        document.warnings.append("No readable text was found.")
-        document.extraction_confidence = "low"
-    elif warnings:
-        document.extraction_confidence = "medium"
-    document.finalize(max_chars)
-    return document
+def parse_text(data: bytes, max_chars: int, markdown: bool = True) -> NormalizedDocument:
+    text, warnings = decode_text(data); doc = NormalizedDocument()
+    for warning in warnings: doc.warn(warning)
+    sections: list[str] = []; levels: list[int] = []; source_index = 0
+    for para in re.split(r"\n\s*\n", text):
+        para = para.strip()
+        if not para: continue
+        lines = para.splitlines()
+        for raw in lines:
+            line = raw.strip()
+            if not line: continue
+            source_line = source_index
+            source_index += 1
+            hm = HEADING.match(line) if markdown else None
+            numbered = NUMBERED_HEADING.match(line) if not markdown else None
+            if hm or numbered:
+                level = len(hm.group(1)) if hm else numbered.group(1).count(".")+1
+                title = hm.group(2).strip() if hm else line
+                while levels and levels[-1] >= level: levels.pop(); sections.pop()
+                levels.append(level); sections.append(title); doc.add_block("heading", title, sections, source_index=source_line, level=level)
+            else:
+                lm = LIST_ITEM.match(line)
+                if lm:
+                    doc.add_block("list_item", lm.group(1), sections, source_index=source_line)
+                else:
+                    doc.add_block("paragraph", line, sections, source_index=source_line)
+    if not doc.blocks: doc.warn("No readable text was found."); doc.extraction_confidence = 0.25
+    elif warnings: doc.extraction_confidence = 0.7
+    doc.finalize(max_chars); return doc

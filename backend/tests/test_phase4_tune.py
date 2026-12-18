@@ -68,6 +68,27 @@ def test_cache_key_varies_with_window_and_finding_settings():
     assert provider.calls == 3 and PROMPT_VERSION == "3"
 
 
+def test_cache_key_varies_with_prompt_version(monkeypatch):
+    import app.analysis.llm as module
+
+    class Provider:
+        calls = 0
+
+        def chat_json(self, *args):
+            self.calls += 1
+            return {"findings": []}
+
+    doc = NormalizedDocument(document_type="SRS")
+    doc.add_block("paragraph", "A statement with enough words to inspect carefully.", "A")
+    block = doc.blocks[0]
+    window = {"blocks": [{"block": block, "context": False}], "section_path": "A", "text": f"[{block.id}] {block.text}"}
+    provider, cache = Provider(), {}
+    analyze_window(provider, doc, window, "mock", cache, lambda: False)
+    monkeypatch.setattr(module, "PROMPT_VERSION", "cache-test-version")
+    analyze_window(provider, doc, window, "mock", cache, lambda: False)
+    assert provider.calls == 2
+
+
 def test_prompt_v3_rules_and_literal_braces():
     from app.analysis.prompts import render_system
 

@@ -1,7 +1,7 @@
 import pytest
 
 from app.analysis.pairs import candidate_pairs
-from app.analysis.rules import analyze, validate_candidates, validate_evidence
+from app.analysis.rules import analyze, finding_impact, validate_candidates, validate_evidence
 from app.parsers.models import NormalizedDocument
 
 
@@ -64,8 +64,15 @@ def test_r004_contiguous_and_distinct_prefixes_are_not_gaps():
 
 def test_r005_reports_less_frequent_variant_and_ignores_one_variant():
     result = analyze(doc(("paragraph", "user user user customer", None), ("paragraph", "user", None)))
-    assert [(f.location["excerpt_id"], f.evidence) for f in result.findings if f.rule_id == "R005"] == [("E-001", "customer")]
+    finding = next(f for f in result.findings if f.rule_id == "R005")
+    assert (finding.location["excerpt_id"], finding.evidence) == ("E-001", "customer")
+    assert "user, customer" in finding.issue and "(?:" not in finding.issue
     assert not any(f.rule_id == "R005" for f in analyze(doc(("paragraph", "user user", None))).findings)
+
+
+def test_r005_does_not_group_application_synonyms():
+    result = analyze(doc(("paragraph", "The web application serves visitors.", None)))
+    assert not any(f.rule_id == "R005" for f in result.findings)
 
 
 def test_r006_reports_first_undefined_acronym_but_not_allowlist_or_definitions():
@@ -89,6 +96,13 @@ def test_r007_modal_rules(doc_type, body, expected):
 def test_r007_security_should_is_medium():
     finding = next(f for f in analyze(doc(("paragraph", "FR-1 should protect data", None))).findings if f.rule_id == "R007")
     assert finding.severity == "medium"
+
+
+def test_r007_evidence_quotes_the_modal_clause():
+    text = "FR-1 should be locked after several failed attempts."
+    finding = next(f for f in analyze(doc(("paragraph", text, None))).findings if f.rule_id == "R007")
+    assert finding.evidence == "should be locked after several failed attempts"
+    assert finding.evidence in text
 
 
 def test_r008_pairs_shared_units_and_related_excerpt_ids():
@@ -116,6 +130,25 @@ def test_r009_does_not_flag_ordinary_document_text():
 def test_r010_reports_sensitive_term_only_without_safeguard_language():
     assert any(f.rule_id == "R010" for f in analyze(doc(("paragraph", "The system stores PII", None))).findings)
     assert not any(f.rule_id == "R010" for f in analyze(doc(("paragraph", "The system stores PII", None), ("paragraph", "Access control is required", None))).findings)
+
+
+def test_r010_prefers_first_personal_data_block_over_earlier_sensitive_term():
+    result = analyze(doc(("paragraph", "The system stores a password", None), ("paragraph", "The audit record includes PII", None), ("paragraph", "Another personal data field", None)))
+    finding = next(f for f in result.findings if f.rule_id == "R010")
+    assert finding.location["excerpt_id"] == "E-002" and finding.evidence == "PII"
+
+
+def test_each_rule_uses_its_specific_conditional_impact():
+    expected = {
+        "R001": "Work on this item cannot be finished or verified until the content is decided.",
+        "R003": "A reviewer could not decide pass or fail without a measurable criterion.",
+        "R008": "Developers and testers could implement or verify different values.",
+    }
+    for rule in (f"R{i:03d}" for i in range(1, 11)):
+        impact = finding_impact(rule, "untestable")
+        assert impact != "If unresolved, this may make the document harder to interpret or verify."
+        assert "could" in impact.lower() or "may" in impact.lower() or "cannot" in impact.lower()
+    assert {rule: finding_impact(rule, "untestable") for rule in expected} == expected
 
 
 def test_evidence_validator_drops_unknown_excerpt_and_non_substring():

@@ -44,6 +44,9 @@ def health(request: Request) -> dict[str, Any]:
         "model_status": status,
         "default_model": settings.model,
         "installed_models": installed,
+        "window_chars": settings.window_chars,
+        "max_findings_per_window": settings.max_findings_per_window,
+        "num_predict": settings.num_predict,
     }
 
 

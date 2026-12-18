@@ -27,10 +27,16 @@ class ModelFinding(BaseModel):
 
 
 class FindingList(BaseModel):
-    findings: list[ModelFinding] = Field(max_length=3)
+    findings: list[ModelFinding]
 
 
-SCHEMA = FindingList.model_json_schema()
+def schema_for_max(max_items: int) -> dict:
+    schema = FindingList.model_json_schema()
+    schema["properties"]["findings"]["maxItems"] = max_items
+    return schema
+
+
+SCHEMA = schema_for_max(4)
 
 
 def clean_json(content: str) -> str:
@@ -38,9 +44,13 @@ def clean_json(content: str) -> str:
     return re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE)
 
 
-def parse_findings(payload: dict, blocks: dict[str, object]) -> tuple[list[ModelFinding], int]:
+def parse_findings(payload: dict, blocks: dict[str, object], max_items: int = 4) -> tuple[list[ModelFinding], int]:
+    raw_findings = payload.get("findings", [])
+    dropped_extra = max(0, len(raw_findings) - max_items)
+    if dropped_extra:
+        payload = {**payload, "findings": raw_findings[:max_items]}
     model = FindingList.model_validate(payload)
-    valid, dropped = [], 0
+    valid, dropped = [], dropped_extra
     for finding in model.findings:
         block = blocks.get(finding.excerpt_id)
         if block is None:

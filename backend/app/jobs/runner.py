@@ -22,7 +22,7 @@ class JobRunner:
     def __init__(self):
         self.lock = threading.RLock(); self.call_lock = threading.Lock(); self.jobs = {}; self.cache = {}; self.active = None
 
-    def start(self, doc, provider, model=None, sections=None, pairs=True):
+    def start(self, doc, provider, model=None, sections=None, pairs=True, settings=None):
         with self.lock:
             if self.active is not None: raise RuntimeError("A full analysis job is already active.")
             sections = sections or None
@@ -32,21 +32,25 @@ class JobRunner:
                 for block in doc.blocks
             ):
                 raise ValueError("No document sections matched the selected filter.")
-            job_id=uuid4().hex; model=model or "qwen3:4b"; rules=analyze(doc).findings; windows, skipped=build_windows(doc,sections)
+            from app.config import Settings
+            settings = settings or Settings.from_env()
+            job_id=uuid4().hex; model=model or settings.model; rules=analyze(doc).findings; windows, skipped=build_windows(doc,sections,settings.window_chars)
             pair_list=candidate_pairs(doc)[:int(os.getenv("MOSHI_MAX_PAIRS","12"))] if pairs else []
             record={"state":"queued","cancel":threading.Event(),"provider":provider,"document_id":doc.document_id,"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}
             self.jobs[job_id]=record; self.active=job_id
-            threading.Thread(target=self._work,args=(job_id,doc,provider,model,windows,pair_list),daemon=True).start()
+            threading.Thread(target=self._work,args=(job_id,doc,provider,model,windows,pair_list,settings),daemon=True).start()
             return job_id
 
-    def _work(self, job_id, doc, provider, model, windows, pair_list):
+    def _work(self, job_id, doc, provider, model, windows, pair_list, settings=None):
+        from app.config import Settings
+        settings = settings or Settings.from_env()
         job=self.jobs[job_id]; job["state"]="running"; times=[]
         try:
             for window in windows:
                 if job["cancel"].is_set(): job["state"]="cancelled"; break
                 start=time.time()
                 try:
-                    with self.call_lock: findings,dropped=analyze_window(provider,doc,window,model,self.cache,job["cancel"].is_set)
+                    with self.call_lock: findings,dropped=analyze_window(provider,doc,window,model,self.cache,job["cancel"].is_set,settings.window_chars,settings.max_findings_per_window,settings.num_predict)
                 except InvalidModelOutput:
                     job["stats"]["windows_failed"]+=1;job["progress"]["windows_done"]+=1
                     self._update_progress(job, times)

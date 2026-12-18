@@ -6,7 +6,8 @@
     "dev": "concurrently -k -n backend,frontend \"npm:dev:backend\" \"npm:dev:frontend\"",
     "dev:backend": "node scripts/dev.mjs backend",
     "dev:frontend": "node scripts/dev.mjs frontend",
-    "smoke": "backend\\.venv\\Scripts\\python backend\\tools\\smoke_full.py"
+    "smoke": "backend\\.venv\\Scripts\\python backend\\tools\\smoke_full.py",
+    "tune": "backend\\.venv\\Scripts\\python backend\\tools\\tune.py"
   },
   "devDependencies": {
     "concurrently": "^9.2.0"

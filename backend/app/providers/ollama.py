@@ -88,7 +88,7 @@ class OllamaProvider(ModelProvider):
                     "temperature": self.settings.temperature,
                     **options,
                     "num_ctx": self.settings.num_ctx,
-                    "num_predict": self.settings.num_predict,
+                    "num_predict": options.get("num_predict", self.settings.num_predict),
                 },
                 "keep_alive": "5m",
                     },

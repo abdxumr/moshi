@@ -117,7 +117,7 @@ def analyze_document(document_id: str, payload: dict, request: Request) -> dict:
             raise HTTPException(503,"Ollama is unreachable; rule findings remain available.")
         if model not in installed: raise HTTPException(422,"The selected model is not installed.")
         provider=OllamaProvider(replace(settings,model=model),transport=request.app.state.provider.transport)
-        try: job_id=runner.start(NormalizedDocument.model_validate(value["document"]),provider,model,payload.get("sections"),payload.get("pairs",True))
+        try: job_id=runner.start(NormalizedDocument.model_validate(value["document"]),provider,model,payload.get("sections"),payload.get("pairs",True),settings)
         except RuntimeError as exc: raise HTTPException(409,str(exc)) from exc
         except ValueError as exc: raise HTTPException(422,str(exc)) from exc
         value["jobs"].append(job_id)

@@ -36,6 +36,10 @@ Implemented: local health/model status, safe upload and extraction, deterministi
 
 To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload a document, choose an installed model, optionally uncheck sections or contradiction checking, then select **Analyze (Full)**. Progress and findings update while it runs; Cancel stops the current model request when possible. For the real-model smoke run (not part of automated checks), use `npm.cmd run smoke` while the app is running. Set `MOSHI_SMOKE_TIMEOUT_S` to change its 2400-second overall timeout.
 
+## Tuning model windows
+
+With Ollama running locally and the default sample available, compare window and finding limits in-process (no backend server is needed) with `npm.cmd run tune`. Options include `--configs "1000:3,1000:5,1500:4,2800:5"`, `--pairs`, `--show-titles`, `--doc`, `--model`, and `--timeout-s 2400`. Results are written under `backend/tools/out/`. Runtime settings can also be set with `MOSHI_WINDOW_CHARS` (default 1500), `MOSHI_MAX_FINDINGS_PER_WINDOW` (default 4), and `MOSHI_NUM_PREDICT`.
+
 ## Development checks
 
 ```powershell

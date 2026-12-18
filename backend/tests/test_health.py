@@ -15,6 +15,9 @@ def test_health_ollama_reachable_with_default_model(make_client):
         "model_status": "ok",
         "default_model": "qwen3:4b",
         "installed_models": ["qwen3:4b", "other:latest"],
+        "window_chars": 1500,
+        "max_findings_per_window": 4,
+        "num_predict": 600,
     }
 
 
@@ -48,6 +51,9 @@ def test_health_connection_refused_is_reported_not_raised(make_client):
         "model_status": "default_model_missing",
         "default_model": "qwen3:4b",
         "installed_models": [],
+        "window_chars": 1500,
+        "max_findings_per_window": 4,
+        "num_predict": 600,
     }
 
 

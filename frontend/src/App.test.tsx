@@ -83,7 +83,10 @@ describe('full analysis progress', () => {
       if (url.endsWith('/api/models')) return json({ installed_models: ready.installed_models })
       if (url.endsWith('/api/limits')) return json({ max_upload_bytes: 2097152, max_pdf_pages: 30, max_text_chars: 150000 })
       if (url.endsWith('/api/documents') && init?.method === 'POST') return json(uploaded)
-      if (url.endsWith('/analyze')) return json({ job_id: 'job-1' })
+      if (url.endsWith('/analyze')) {
+        expect(JSON.parse(init?.body as string)).toMatchObject({ mode: 'full', model: 'qwen3:4b', sections: [], pairs: true })
+        return json({ job_id: 'job-1' })
+      }
       if (url.endsWith('/api/jobs/job-1')) return json(job)
       throw new Error(`Unexpected request: ${url}`)
     })

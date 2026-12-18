@@ -13,6 +13,7 @@ from app.analysis.prompts import (
     render_window_messages,
 )
 from app.analysis.validate import parse_findings
+from app.analysis.windows import build_windows
 from app.jobs.runner import JobRunner
 from app.parsers.models import NormalizedDocument
 
@@ -186,6 +187,89 @@ def test_cache_hit_makes_zero_provider_calls_on_rerun():
     analyze_window(provider, doc, window, "mock", cache, lambda: False)
     analyze_window(provider, doc, window, "mock", cache, lambda: False)
     assert provider.calls == 1
+
+
+def test_empty_sections_filter_means_all_sections():
+    doc = make_doc()
+    all_windows, all_skipped = build_windows(doc)
+    empty_windows, empty_skipped = build_windows(doc, sections=[])
+    assert empty_windows == all_windows
+    assert empty_skipped == all_skipped
+
+
+def test_nonmatching_section_filter_fails_clearly():
+    doc = make_doc()
+    with pytest.raises(ValueError, match="No document sections matched"):
+        JobRunner().start(doc, Provider([]), "mock", sections=["Missing section"], pairs=False)
+
+
+def test_identical_cached_job_returns_same_findings_and_complete_window_progress():
+    doc = make_doc()
+    payload = finding(doc.blocks[0].id)
+    runner = JobRunner()
+    first_provider = Provider([payload])
+    first_id = runner.start(doc, first_provider, "mock", sections=[], pairs=False)
+    deadline = time.time() + 2
+    while runner.get(first_id)["state"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(.01)
+    first = runner.get(first_id)
+    deadline = time.time() + 2
+    while runner.active is not None and time.time() < deadline:
+        time.sleep(.01)
+    second_provider = Provider([])
+    second_id = runner.start(doc, second_provider, "mock", sections=[], pairs=False)
+    deadline = time.time() + 2
+    while runner.get(second_id)["state"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(.01)
+    second = runner.get(second_id)
+    assert first["progress"]["windows_total"] > 0
+    assert second["progress"]["windows_done"] == second["progress"]["windows_total"]
+    assert second["progress"]["windows_total"] > 0
+    assert second["findings"] == first["findings"]
+    assert second_provider.calls == 0
+
+
+def test_full_analysis_api_rejects_nonmatching_section_filter(make_client):
+    def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]})
+        raise AssertionError(f"Unexpected provider call: {request.url.path}")
+
+    client = make_client(handler)
+    uploaded = client.post("/api/documents", files={"file": ("spec.txt", b"The system shall respond within a measurable period.", "text/plain")}, data={"document_type": "SRS"})
+    assert uploaded.status_code == 200
+    response = client.post(f"/api/documents/{uploaded.json()['document_id']}/analyze", json={"mode": "full", "model": "qwen3:4b", "sections": ["Does not exist"], "pairs": False})
+    assert response.status_code == 422
+    assert "No document sections matched" in response.json()["detail"]
+
+
+def test_full_analysis_api_empty_ui_sections_analyzes_windows_with_mock_provider(make_client):
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]})
+        if request.url.path == "/api/chat":
+            calls += 1
+            return httpx.Response(200, json={"message": {"content": '{"findings": []}'}})
+        raise AssertionError(f"Unexpected provider call: {request.url.path}")
+
+    client = make_client(handler)
+    uploaded = client.post("/api/documents", files={"file": ("spec.txt", b"The system shall respond within a measurable period.", "text/plain")}, data={"document_type": "SRS"})
+    assert uploaded.status_code == 200
+    response = client.post(f"/api/documents/{uploaded.json()['document_id']}/analyze", json={"mode": "full", "model": "qwen3:4b", "sections": [], "pairs": False})
+    assert response.status_code == 200
+    job_id = response.json()["job_id"]
+    deadline = time.time() + 2
+    job = client.get(f"/api/jobs/{job_id}").json()
+    while job["state"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(.01)
+        job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["state"] == "done"
+    assert job["progress"]["windows_total"] > 0
+    assert job["progress"]["windows_done"] == job["progress"]["windows_total"]
+    assert calls == job["progress"]["windows_total"]
 
 
 def test_cancel_aborts_blocking_provider_and_releases_active_slot():

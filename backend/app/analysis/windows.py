@@ -23,6 +23,7 @@ def _section_units(blocks: list) -> list[list]:
 
 
 def build_windows(doc: NormalizedDocument, sections: list[str] | None = None, limit: int = 2800) -> tuple[list[dict], int]:
+    sections = sections or None
     selected = [b for b in doc.blocks if sections is None or any(b.section_path == s or b.section_path.startswith(s + " > ") for s in sections)]
     groups: list[list] = []
     current: list = []

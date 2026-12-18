@@ -119,6 +119,7 @@ def analyze_document(document_id: str, payload: dict, request: Request) -> dict:
         provider=OllamaProvider(replace(settings,model=model),transport=request.app.state.provider.transport)
         try: job_id=runner.start(NormalizedDocument.model_validate(value["document"]),provider,model,payload.get("sections"),payload.get("pairs",True))
         except RuntimeError as exc: raise HTTPException(409,str(exc)) from exc
+        except ValueError as exc: raise HTTPException(422,str(exc)) from exc
         value["jobs"].append(job_id)
         return {"job_id":job_id}
     if payload.get("mode") != "fast": raise HTTPException(422, "Mode must be fast or full.")

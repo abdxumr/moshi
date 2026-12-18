@@ -25,6 +25,13 @@ class JobRunner:
     def start(self, doc, provider, model=None, sections=None, pairs=True):
         with self.lock:
             if self.active is not None: raise RuntimeError("A full analysis job is already active.")
+            sections = sections or None
+            if sections and not any(
+                block.section_path == section or block.section_path.startswith(section + " > ")
+                for section in sections
+                for block in doc.blocks
+            ):
+                raise ValueError("No document sections matched the selected filter.")
             job_id=uuid4().hex; model=model or "qwen3:4b"; rules=analyze(doc).findings; windows, skipped=build_windows(doc,sections)
             pair_list=candidate_pairs(doc)[:int(os.getenv("MOSHI_MAX_PAIRS","12"))] if pairs else []
             record={"state":"queued","cancel":threading.Event(),"provider":provider,"document_id":doc.document_id,"started":time.time(),"findings":[f.model_dump() for f in rules],"progress":{"windows_done":0,"windows_total":len(windows),"windows_skipped":skipped,"pairs_done":0,"pairs_total":len(pair_list),"elapsed_s":0,"eta_s":None},"stats":{"dropped_invalid":0,"windows_failed":0}}

@@ -45,3 +45,17 @@ def test_fast_analysis_api_and_mode_errors(make_client):
     assert result.status_code == 200 and result.json()["findings"]
     assert client.get(f"/api/documents/{doc_id}/findings").json() == result.json()
     assert client.post("/api/documents/missing/analyze", json={"mode": "fast"}).status_code == 404
+
+
+def test_findings_api_returns_404_for_missing_or_unanalyzed_documents(make_client):
+    from io import BytesIO
+
+    import httpx
+    from docx import Document
+
+    memory = BytesIO(); Document().save(memory)
+    client = make_client(lambda _request: httpx.Response(200, json={"models": []}))
+    assert client.get("/api/documents/unknown/findings").status_code == 404
+    upload = client.post("/api/documents", files={"file": ("empty.docx", memory.getvalue())})
+    assert upload.status_code == 200
+    assert client.get(f"/api/documents/{upload.json()['document_id']}/findings").status_code == 404

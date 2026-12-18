@@ -1,50 +1,129 @@
-# Moshi
+# Moshi: Requirements Document Review Agent
 
-Moshi is a local-first assistant for reviewing SRS, PRD, and Vision documents. It is advisory: a person reviews and approves every proposed change.
+Moshi reads a requirements document (SRS, PRD or Vision document), finds problems in it, proposes changes, waits for a human to approve each one, and then exports a **new revised copy**. Your original file is never modified.
 
-## Windows setup
+It is open source, uses no paid APIs, and runs entirely on your own computer with a small local model (Ollama, `qwen3:4b`).
 
-Install Node.js 20 or newer and Python 3.12 or 3.13. Python 3.15 is not the supported backend setup interpreter yet because availability of compatible wheels across the dependency tree can vary. The setup script prefers Python 3.13, then 3.12, through the Windows `py` launcher.
+---
 
-Install Ollama from [ollama.com](https://ollama.com/download), start it, then install the default model:
+## 1. What Moshi finds
+
+| Problem type | Examples |
+|---|---|
+| Ambiguity | vague words such as "fast", "user-friendly", "as soon as possible", "and/or", "etc." |
+| Incompleteness | "TBD" and other placeholders, empty sections, gaps in requirement numbering (FR-8 missing) |
+| Contradictions | the same value stated two ways (password 8 vs 12 characters, 2 vs 4 hours, 30 vs 60 minutes) |
+| Untestable statements | requirements with no measurable condition |
+| Inconsistent terms | "user", "customer" and "client" used for the same thing |
+| Risks | undefined acronyms, undocumented sensitive data (PII), weak modal verbs ("should" instead of "shall") |
+| Suspicious text | lines that try to instruct the AI ("ignore all previous instructions") are flagged, never obeyed |
+
+## 2. How it works
+
+1. **Upload** a `.docx`, `.pdf`, `.md` or `.txt` file.
+2. Moshi splits it into numbered blocks (E-001, E-002, ...) and shows an extraction preview.
+3. **Analyze**:
+   - **Fast mode**: ten rule checks (R001 to R010), results in seconds. These are the reliable findings.
+   - **Full mode**: adds the local AI model, which reads the document in small windows and compares suspicious pairs of statements. This is slower (several minutes on a laptop CPU) and its findings are labelled **"model suggestion, verify"** because a 4B model can be wrong.
+4. **Review** every finding. Each one starts as *pending*:
+   - **Approve** to accept it.
+   - **Reject** to discard it.
+   - **Edit** to change the proposed text before approving.
+   - Leave it untouched and it stays *pending*.
+5. **Export** a new set of files. Only approved changes are used.
+
+## 3. Safety rules (always on)
+
+- Your uploaded file is never overwritten. Exports always have new names.
+- **Nothing is applied without your approval.** Pending and rejected items never reach any output.
+- The text of your document is treated as untrusted data. The AI model has no tools and cannot take actions.
+- Every finding must quote evidence that exists word-for-word in the cited block; otherwise it is dropped.
+- The AI never decides page or section numbers; Moshi works them out itself.
+- Moshi does not invent requirements, numbers or page numbers.
+- Document text is never written to logs.
+- The server listens only on `127.0.0.1` (your own machine).
+
+## 4. Requirements
+
+- Windows, macOS or Linux (developed on a Windows laptop with 8 GB RAM, CPU only)
+- Node.js (current LTS)
+- Python 3.12 or 3.13
+- [Ollama](https://ollama.com) with the model: `ollama pull qwen3:4b` (needed for Full mode only)
+- Optional: LibreOffice, to export a PDF of the revised document
+
+## 5. Install and run
 
 ```powershell
-ollama pull qwen3:4b
+git clone https://github.com/abdxumr/moshi.git
+cd moshi
+npm.cmd run setup     # creates the Python venv, installs backend and frontend
+npm.cmd run dev       # starts backend and frontend
 ```
 
-From the repository root, run:
+Open **http://localhost:5173** in your browser. (On macOS/Linux use `npm` instead of `npm.cmd`.)
 
-```powershell
-npm.cmd run setup
-npm.cmd run dev
+For Full mode, make sure Ollama is running (`ollama serve`, or the Ollama app) before you start an analysis.
+
+## 6. Using the app
+
+1. Click upload and choose your document. Limits: 30 pages, 2 MB, 150,000 characters.
+2. Check the extraction preview. Each block shows its ID and section.
+3. Choose **Fast** or **Full** and start the analysis. You can cancel a running analysis.
+4. In the Findings panel, filter by status, severity, category or rule. Click a block ID such as E-007 to see its source text.
+5. For each finding, click **Approve**, **Reject** or **Edit**. Select several cards and use **Approve selected** or **Reject selected** for bulk actions.
+6. Open the export panel, check the counts (approved, rejected, pending), choose the formats and confirm.
+7. Download your files.
+
+### Types of proposed change
+
+- **Replace**: rewrites the text of the cited paragraph.
+- **Insert after**: adds a new paragraph directly below the cited one.
+- **Question only**: no text change; the question is recorded for the document owner.
+
+Rule findings are questions by default. Moshi will not make up replacement text, so the reviewer supplies the wording when a change is wanted.
+
+## 7. What you get when you export
+
+| File | Content |
+|---|---|
+| `<name>.moshi-report.md` | Summary counts, findings grouped by severity, what was applied and not applied, what is still pending, and a limitations note |
+| `<name>.moshi-findings.json` | Every finding with its decision, for other tools. Schema at `/api/schema/findings` |
+| `<name>.moshi-revised.docx` (or `.md` / `.txt`) | A copy of your document with approved changes applied, optionally highlighted in yellow, plus a **Moshi change log** at the end |
+| optional PDF | Made through LibreOffice if installed |
+
+Changes Moshi cannot apply safely are listed in an appendix instead of being guessed: table rows, paragraphs containing tracked changes or comments, text boxes, two edits to the same paragraph, and paragraphs whose text no longer matches. A PDF input produces a labelled reconstruction in Markdown, not a layout-preserving copy.
+
+## 8. Known limits
+
+- The local 4B model is a suggestion layer. In testing, only a small share of its findings added real value, and some were false claims ("not defined" for something that was defined). Always check them.
+- Full mode is slow on a CPU-only machine.
+- Scanned PDFs (images) are not supported; there is no OCR.
+- Contradiction detection compares only candidate pairs found by rules, not every statement.
+- Documents above the upload limits are rejected.
+
+## 9. Project layout
+
+```
+backend/    FastAPI service: parsers, rules, model passes, review store, exports
+frontend/   React + TypeScript + Vite interface
+docs/       Blueprint, phase prompts, sample answer key
+AGENTS.md   Rules the coding agent must follow
 ```
 
-PowerShell may block the `npm.ps1` shim; use `npm.cmd` for npm commands. The setup creates `backend\.venv` with Python 3.13 or 3.12, installs backend development dependencies, and installs root and frontend npm dependencies. The backend binds only to `127.0.0.1:8000`; Vite binds to `127.0.0.1:5173` and proxies `/api` requests.
+Sample test document: `backend/tests/fixtures/CampusBook-SRS-sample.docx`. Its planted defects are listed in `docs/CampusBook-SRS-answer-key.md`.
 
-The status panel reports backend, Ollama, and model availability. It lists installed models in a dropdown. Configuration can be set with `OLLAMA_URL`, `MOSHI_MODEL`, `MOSHI_HOST` (must remain `127.0.0.1`), `MOSHI_PORT`, `MOSHI_NUM_CTX`, `MOSHI_NUM_PREDICT`, `MOSHI_TEMPERATURE`, `MOSHI_OLLAMA_CONNECT_TIMEOUT`, and `MOSHI_OLLAMA_READ_TIMEOUT`.
-
-## 8 GB RAM guidance
-
-- Use CPU-only inference expectations; integrated graphics are not required.
-- Keep context at 4096 tokens and generated output at 600 tokens or fewer.
-- Set Ollama to one parallel request and one loaded model: `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_MAX_LOADED_MODELS=1`.
-- The 4B model uses roughly 2.6 GB for weights plus cache. Close other memory-heavy applications before long model work.
-
-## Current scope
-
-Implemented: local health/model status, safe upload and extraction, deterministic Fast analysis, Full mode with validated Ollama findings, background progress and cancellation, plus per-finding review decisions and an approved changes preview. Decisions remain separate from the document; nothing is applied in this phase. Full mode is CPU intensive: expect roughly 15–40 minutes for a 20-page document on the target 8 GB machine. Choose a smaller section, close heavy apps, and use Fast mode when Ollama is unavailable. The first model call may take longer while weights load. Scanned PDFs are not OCR-processed. Export is not implemented yet.
-
-To try Full mode, start Ollama and the backend/UI with `npm.cmd run dev`, upload a document, choose an installed model, optionally uncheck sections or contradiction checking, then select **Analyze (Full)**. Progress and findings update while it runs; Cancel stops the current model request when possible. For the real-model smoke run (not part of automated checks), use `npm.cmd run smoke` while the app is running. Set `MOSHI_SMOKE_TIMEOUT_S` to change its 2400-second overall timeout.
-
-## Tuning model windows
-
-With Ollama running locally and the default sample available, compare window and finding limits in-process (no backend server is needed) with `npm.cmd run tune`. Options include `--configs "1000:3,1000:5,1500:4,2800:5"`, `--pairs`, `--show-titles`, `--doc`, `--model`, and `--timeout-s 2400`. Results are written under `backend/tools/out/`. Real-model tuning on the sample favored smaller windows: the defaults are `MOSHI_WINDOW_CHARS=1000` and `MOSHI_MAX_FINDINGS_PER_WINDOW=3`. You can override both, along with `MOSHI_NUM_PREDICT`, through the environment.
-
-## Development checks
+## 10. Development
 
 ```powershell
+npm.cmd run smoke     # end-to-end check against a running dev server
+npm.cmd run tune      # compare window sizes for Full mode
 backend\.venv\Scripts\python -m pytest backend -q
 backend\.venv\Scripts\python -m ruff check backend
-npm.cmd --prefix frontend run test -- --run
-npm.cmd --prefix frontend run build
+cd frontend; npm.cmd test; npm.cmd run build
 ```
+
+Settings (environment variables): `MOSHI_WINDOW_CHARS` (default 1000) and `MOSHI_MAX_FINDINGS_PER_WINDOW` (default 3).
+
+## 11. Built with
+
+FastAPI, Pydantic, python-docx, pypdf, React, Vite, Vitest, pytest, Ollama and Qwen3 4B. Built in phases with an AI coding agent, with every phase tested and reviewed.
